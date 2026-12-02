@@ -133,7 +133,34 @@ table.sheet th { width: 34%; background: #f7f9fa; font-weight: 600; }
 .karte summary, details > summary { cursor: pointer; color: var(--main); font-weight: 700; min-height: 40px; }
 .print-only { display: none; }
 
+/* 進め方（ステップ）：スマホは縦、広い画面は横に並べる */
+.stepper { list-style: none; padding: 0; margin: 10px 0 4px; counter-reset: st; }
+.stepper li { position: relative; counter-increment: st; margin: 0; padding: 0 0 14px 46px; min-height: 34px; }
+.stepper li::before {
+  content: counter(st); position: absolute; left: 0; top: 0; z-index: 1;
+  width: 34px; height: 34px; border-radius: 50%; background: var(--main); color: var(--main-ink);
+  font-weight: 700; display: flex; align-items: center; justify-content: center;
+}
+.stepper li:not(:last-child)::after { content: ""; position: absolute; left: 16px; top: 38px; bottom: 4px; width: 2px; background: var(--line); }
+.stepper b { display: block; line-height: 1.4; padding-top: 5px; }
+.stepper .sd { display: block; font-size: .86rem; color: var(--sub); line-height: 1.6; margin-top: 2px; }
+button.linkish {
+  min-height: 0; padding: 2px 0; border: none; background: none; color: var(--main);
+  font-size: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
+}
+.sites-box { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+.sites-box > summary { display: flex; align-items: center; list-style: none; }
+.sites-box > summary::-webkit-details-marker { display: none; }
+.sites-box > summary::before { content: "▸"; margin-right: 8px; }
+.sites-box[open] > summary::before { content: "▾"; }
+.sites-box[open] > summary { margin-bottom: 4px; }
+
 @media (min-width: 640px) {
+  .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0 10px; }
+  .stepper li { padding: 44px 0 12px; text-align: center; }
+  .stepper li::before { left: 50%; transform: translateX(-50%); }
+  .stepper li:not(:last-child)::after { left: calc(50% + 22px); right: calc(12px - 50%); top: 16px; bottom: auto; width: auto; height: 2px; }
+  .stepper b { padding-top: 0; }
   .tiles { grid-template-columns: repeat(4, 1fr); }
   .opts { max-width: 560px; }
   .card { padding: 22px 26px; }

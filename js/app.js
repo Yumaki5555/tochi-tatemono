@@ -117,8 +117,8 @@ function itemHTML(it) {
 function sitesHTML() {
   const sites = D.documents.sites || [];
   if (!sites.length) return '';
-  return `<section class="card">
-    <h2>インターネットで調べられるサイト</h2>
+  return `<details class="sites-box" id="sites">
+    <summary>インターネットで調べられるサイト（${sites.length}つ）</summary>
     <p>地番や登記の内容、土地の昔の様子は、インターネットでも調べられます。</p>
     <ul class="docs sites">${sites.map(s => `<li><b>${esc(s.name)}</b><br><span class="where">運営：${esc(s.by)}／料金：${esc(s.cost)}</span><br>${esc(s.what)} <a href="${esc(s.url)}" target="_blank" rel="noopener">サイトを開く</a></li>`).join('')}</ul>
     <ul class="notes">
@@ -126,7 +126,19 @@ function sitesHTML() {
       <li>画面で見る登記の内容は証明書ではありません。役所などへ出すときは、法務局で登記事項証明書を取ります。</li>
       <li>民間のサイトは、内容や料金が変わることがあります。使う前に、そのサイトの説明を確かめてください。</li>
     </ul>
-  </section>`;
+  </details>`;
+}
+// 進め方（5つのステップ）。1と2の「ネットで…」を押すと、下のサイト一覧が開く
+function stepsHTML() {
+  const net = label => (D.documents.sites || []).length ? `<button type="button" class="linkish" data-act="sites" aria-controls="sites">${label} ▾</button>` : '';
+  const steps = [
+    ['地番を調べる', `住所から調べます。法務局に電話で聞けます。${net('ネットで調べる')}`],
+    ['登記簿を取る', `土地と建物の両方。となりの土地（駐車場など）も。法務局の窓口・郵送・オンラインで。${net('ネットで見る')}`],
+    ['区域を確かめる', '市町村の都市計画の地図で、市街化調整区域かどうか'],
+    ['役所の記録を見る', '建築計画概要書・開発登録簿（だれでも見られます）'],
+    ['担当の課に聞く', '1〜4でわからなかったことだけ'],
+  ];
+  return `<ol class="stepper" role="list">${steps.map(([t, d]) => `<li><b>${t}</b><span class="sd">${d}</span></li>`).join('')}</ol>`;
 }
 
 function showHome() {
@@ -136,15 +148,9 @@ function showHome() {
     <h1>登記簿から、次に見る資料と聞く先を整理します</h1>
     <p>土地や建物の登記簿（登記事項証明書）を手元に置いて、質問に1つずつ答えてください。最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>
     <h2 class="small">進め方</h2>
-    <ol class="steps">
-      <li>住所から地番を調べる（法務局に電話で聞けます。下の「インターネットで調べられるサイト」でも調べられます）</li>
-      <li>土地と建物の登記簿を取る（法務局の窓口・郵送・オンライン請求。内容を見るだけなら、インターネットでも見られます。駐車場など、となりの土地も）</li>
-      <li>市町村の都市計画の地図で、市街化調整区域かどうかを見る</li>
-      <li>役所で、だれでも見られる記録を見る（建物：建築計画概要書／市街化調整区域：開発登録簿）</li>
-      <li>1〜4でわからなかったことだけを、担当の課に聞く</li>
-    </ol>
+    ${stepsHTML()}
+    ${sitesHTML()}
   </section>
-  ${sitesHTML()}
   <section class="card">
     <h2>登録した物件</h2>
     ${book.items.length ? `<ul class="props">${book.items.map(itemHTML).join('')}</ul>` : '<p>まだ登録した物件はありません。下で名前を書いて登録してください。</p>'}
@@ -293,6 +299,14 @@ async function onClick(e) {
   if (!b || b.tagName === 'INPUT') return;
   const act = b.dataset.act;
   if (act === 'home') { go('#/'); return; }
+  if (act === 'sites') {
+    const box = app.querySelector('#sites');
+    if (!box) return;
+    box.open = true;
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    box.querySelector('summary').focus({ preventScroll: true });
+    return;
+  }
 
   // 物件の一覧での操作
   if (act === 'new') {
