@@ -114,6 +114,21 @@ function itemHTML(it) {
   </li>`;
 }
 
+function sitesHTML() {
+  const sites = D.documents.sites || [];
+  if (!sites.length) return '';
+  return `<section class="card">
+    <h2>インターネットで調べられるサイト</h2>
+    <p>地番や登記の内容、土地の昔の様子は、インターネットでも調べられます。</p>
+    <ul class="docs sites">${sites.map(s => `<li><b>${esc(s.name)}</b><br><span class="where">運営：${esc(s.by)}／料金：${esc(s.cost)}</span><br>${esc(s.what)} <a href="${esc(s.url)}" target="_blank" rel="noopener">サイトを開く</a></li>`).join('')}</ul>
+    <ul class="notes">
+      <li>地図の区画の位置や形は目安です。境界を示すものではありません。法務局が地図を作っていない地域（山林など）は、地図に出ないことがあります。</li>
+      <li>画面で見る登記の内容は証明書ではありません。役所などへ出すときは、法務局で登記事項証明書を取ります。</li>
+      <li>民間のサイトは、内容や料金が変わることがあります。使う前に、そのサイトの説明を確かめてください。</li>
+    </ul>
+  </section>`;
+}
+
 function showHome() {
   const full = book.items.length >= S.MAX_ITEMS;
   app.innerHTML = `
@@ -122,13 +137,14 @@ function showHome() {
     <p>土地や建物の登記簿（登記事項証明書）を手元に置いて、質問に1つずつ答えてください。最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>
     <h2 class="small">進め方</h2>
     <ol class="steps">
-      <li>住所から地番を調べる（法務局に電話で聞けます）</li>
-      <li>土地と建物の登記簿を取る（駐車場など、となりの土地も）</li>
+      <li>住所から地番を調べる（法務局に電話で聞けます。下の「インターネットで調べられるサイト」でも調べられます）</li>
+      <li>土地と建物の登記簿を取る（法務局の窓口・郵送・オンライン請求。内容を見るだけなら、インターネットでも見られます。駐車場など、となりの土地も）</li>
       <li>市町村の都市計画の地図で、市街化調整区域かどうかを見る</li>
       <li>役所で、だれでも見られる記録を見る（建物：建築計画概要書／市街化調整区域：開発登録簿）</li>
       <li>1〜4でわからなかったことだけを、担当の課に聞く</li>
     </ol>
   </section>
+  ${sitesHTML()}
   <section class="card">
     <h2>登録した物件</h2>
     ${book.items.length ? `<ul class="props">${book.items.map(itemHTML).join('')}</ul>` : '<p>まだ登録した物件はありません。下で名前を書いて登録してください。</p>'}
