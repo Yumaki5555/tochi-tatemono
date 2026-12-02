@@ -6,8 +6,10 @@ const TODOKERU = 'https://yumaki5555.github.io/todokeru/';
 const app = document.getElementById('app');
 const D = {};
 let qmap = {};
-let state = S.emptyState();
+let book = S.normalizeBook({}); // 登録した物件の一覧
+let state = null; // 今開いている物件（答え＋名前）
 let draft = null; // 今の画面で選びかけの答え
+let editing = null; // 名前を変えている物件の番号
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const today = () => new Date().toLocaleDateString('sv-SE').replace(/-/g, '');
@@ -25,13 +27,15 @@ async function init() {
     return;
   }
   qmap = Object.fromEntries(D.questions.questions.map(q => [q.id, q]));
-  state = S.loadLocal() || S.emptyState();
+  book = S.loadBook();
+  state = book.items.find(it => it.id === book.cur) || null;
   window.addEventListener('hashchange', route);
   window.addEventListener('beforeprint', () => document.querySelectorAll('details').forEach(d => { d.dataset.wasOpen = d.open ? '1' : ''; d.open = true; }));
   window.addEventListener('afterprint', () => document.querySelectorAll('details').forEach(d => { if (d.dataset.wasOpen !== undefined) d.open = d.dataset.wasOpen === '1'; }));
   app.addEventListener('click', onClick);
   app.addEventListener('input', onInput);
   app.addEventListener('change', onChange);
+  app.addEventListener('keydown', onKey);
   route();
 }
 
@@ -39,10 +43,11 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 
 function route() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
-  draft = null;
-  if (h.startsWith('/q/')) showQuestion(h.slice(3));
-  else if (h === '/result') showResult();
-  else showHome();
+  draft = null; editing = null;
+  if (h.startsWith('/q/') && state) showQuestion(h.slice(3));
+  else if (h === '/result' && state) showResult();
+  else { if (h !== '/') history.replaceState(null, '', '#/'); showHome(); }
+  document.title = state && h !== '/' ? `${state.name}｜土地と建物の確認帖` : '土地と建物の確認帖';
   window.scrollTo(0, 0);
   const head = app.querySelector('h1, h2');
   if (head) { head.setAttribute('tabindex', '-1'); head.focus({ preventScroll: true }); }
@@ -58,7 +63,18 @@ function setAns(step, ans) {
     while (list.length <= step.n) list.push({});
     if (ans) list[step.n][step.q] = ans; else delete list[step.n][step.q];
   }
-  S.saveLocal(state);
+  save(true);
+}
+// touch：答えを直したとき true（「最後に更新した日時」を新しくする）
+function save(touch) {
+  if (state && touch) state.updated = new Date().toISOString();
+  return S.saveBook(book);
+}
+function select(id) {
+  const it = book.items.find(x => x.id === id);
+  if (!it) return false;
+  book.cur = id; state = it; save(false);
+  return true;
 }
 function currentStep() {
   const key = decodeURIComponent(location.hash.slice(4));
@@ -70,11 +86,36 @@ function commit(step, ans) {
   const next = seq[seq.findIndex(s => s.key === step.key) + 1];
   go(next ? '#/q/' + encodeURIComponent(next.key) : '#/result');
 }
-const hasAnswers = s => s && (Object.keys(s.answers).length || s.lands.length || s.bldgs.length);
+// 答えた質問の数／今の質問の数
+function progress(st) {
+  const seq = buildSequence(st, D);
+  const lst = k => (k === 'land' ? st.lands : st.bldgs);
+  return { done: seq.filter(s => (s.kind ? (lst(s.kind)[s.n] || {})[s.q] : st.answers[s.q])).length, total: seq.length };
+}
+const fmtTime = t => new Date(t).toLocaleString('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-// ---------- はじめの画面 ----------
+// ---------- はじめの画面（物件の一覧） ----------
+function itemHTML(it) {
+  const p = progress(it);
+  const id = esc(it.id);
+  const name = editing === it.id
+    ? `<div class="namebox"><label class="field" for="f-rename">新しい名前<input id="f-rename" type="text" data-rename="${id}" value="${esc(it.name)}" maxlength="${S.MAX_NAME}" autocomplete="off"></label>
+       <button class="primary" data-act="rename-ok" data-id="${id}">変える</button><button class="quiet" data-act="rename-cancel">やめる</button></div>`
+    : `<h3 class="pname">${esc(it.name)}${it.id === book.cur ? '<span class="curtag">前回開いた物件</span>' : ''}</h3>`;
+  return `<li class="prop">
+    ${name}
+    <p class="note">答えた質問 ${p.done}／${p.total}${it.updated ? `・最後に更新した日時 ${esc(fmtTime(it.updated))}` : ''}</p>
+    <div class="btns">
+      <button class="primary" data-act="resume" data-id="${id}">${p.done ? '続きから' : 'はじめる'}</button>
+      ${p.done ? `<button data-act="result" data-id="${id}">結果を見る</button>` : ''}
+      ${editing === it.id ? '' : `<button class="quiet" data-act="rename" data-id="${id}">名前を変える</button>`}
+      <button class="quiet" data-act="delete" data-id="${id}">消す</button>
+    </div>
+  </li>`;
+}
+
 function showHome() {
-  const saved = hasAnswers(state);
+  const full = book.items.length >= S.MAX_ITEMS;
   app.innerHTML = `
   <section class="card intro">
     <h1>登記簿から、次に見る資料と聞く先を整理します</h1>
@@ -87,11 +128,22 @@ function showHome() {
       <li>役所で、だれでも見られる記録を見る（建物：建築計画概要書／市街化調整区域：開発登録簿）</li>
       <li>1〜4でわからなかったことだけを、担当の課に聞く</li>
     </ol>
-    <div class="btns">
-      ${saved ? '<button class="primary" data-act="resume">続きから</button><button data-act="result">ここまでの結果を見る</button>' : '<button class="primary" data-act="start">はじめる</button>'}
-      <label class="button">保存したファイルを読み込む<input type="file" accept=".json,application/json" data-act="import" class="visually-hidden"></label>
-      ${saved ? '<button class="quiet" data-act="clear">答えを消して最初から</button>' : ''}
+  </section>
+  <section class="card">
+    <h2>登録した物件</h2>
+    ${book.items.length ? `<ul class="props">${book.items.map(itemHTML).join('')}</ul>` : '<p>まだ登録した物件はありません。下で名前を書いて登録してください。</p>'}
+    <h2 class="small">新しい物件を登録する</h2>
+    ${full ? `<p>登録できるのは${S.MAX_ITEMS}件までです。使わない物件を「JSONで保存」してから消すと、新しく登録できます。</p>` : `
+    <div class="namebox">
+      <label class="field" for="f-newname">物件の名前（自分で決めて書きます）<input id="f-newname" type="text" data-newname maxlength="${S.MAX_NAME}" placeholder="例：さくら町の集会所" autocomplete="off"></label>
+      <button class="primary" data-act="new">登録してはじめる</button>
     </div>
+    <p class="note">あとで見分けやすい名前にしてください（${S.MAX_NAME}文字まで。あとから変えられます）。持ち主の名前は書かないでください。</p>`}
+    <p class="msg" role="alert" aria-live="polite"></p>
+    <div class="btns">
+      ${full ? '' : '<label class="button">保存したファイルを読み込む<input type="file" accept=".json,application/json" data-act="import" class="visually-hidden"></label>'}
+    </div>
+    ${full ? '' : '<p class="note">読み込んだファイルは、新しい物件として一覧に足します。今ある物件は消えません。</p>'}
   </section>
   <section class="card">
     <h2>はじめる前に</h2>
@@ -112,12 +164,12 @@ function showQuestion(key) {
   const i = seq.findIndex(s => s.key === key);
   if (i < 0) { go(seq.length ? '#/q/' + encodeURIComponent(seq[0].key) : '#/'); return; }
   const step = seq[i], q = qmap[step.q];
-  state.pos = step.key; S.saveLocal(state);
+  state.pos = step.key; save(false);
   draft = { ...(getAns(step) || {}) };
   const sec = D.questions.sections[q.sec];
   app.innerHTML = `
   <section class="card question" data-q="${esc(q.id)}">
-    <p class="crumb">${esc(sec)}${step.kind ? ' ▸ ' + esc(entName(step)) : ''}<span class="count">質問 ${i + 1}／${seq.length}（答えによって増えたり減ったりします）</span></p>
+    <p class="crumb"><span class="pname-tag">${esc(state.name)}</span> ▸ ${esc(sec)}${step.kind ? ' ▸ ' + esc(entName(step)) : ''}<span class="count">質問 ${i + 1}／${seq.length}（答えによって増えたり減ったりします）</span></p>
     <div class="bar" aria-hidden="true"><span class="w${Math.round((i + 1) / seq.length * 20) * 5}"></span></div>
     <h1 class="qtext">${esc(q.text)}</h1>
     ${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
@@ -126,7 +178,7 @@ function showQuestion(key) {
     <p class="msg" role="alert" aria-live="polite"></p>
     <div class="nav">
       <button data-act="back">← 戻る</button>
-      <button class="quiet" data-act="home">最初の画面へ</button>
+      <button class="quiet" data-act="home">物件の一覧へ</button>
     </div>
   </section>`;
   if (q.sample) {
@@ -224,17 +276,53 @@ async function onClick(e) {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'INPUT') return;
   const act = b.dataset.act;
-  if (act === 'start') { const seq = buildSequence(state, D); go('#/q/' + encodeURIComponent(seq[0].key)); return; }
+  if (act === 'home') { go('#/'); return; }
+
+  // 物件の一覧での操作
+  if (act === 'new') {
+    const input = app.querySelector('[data-newname]');
+    const name = S.cleanName(input.value);
+    if (!name) { say('物件の名前を書いてください。'); input.focus(); return; }
+    if (book.items.some(it => it.name === name)) { say('同じ名前の物件がすでにあります。別の名前にしてください。'); input.focus(); return; }
+    if (book.items.length >= S.MAX_ITEMS) return;
+    const it = S.normalizeItem({ name });
+    it.updated = new Date().toISOString();
+    book.items.push(it);
+    select(it.id);
+    go('#/q/' + encodeURIComponent(buildSequence(state, D)[0].key));
+    return;
+  }
+  if (act === 'rename') { editing = b.dataset.id; showHome(); app.querySelector('[data-rename]')?.select(); return; }
+  if (act === 'rename-cancel') { editing = null; showHome(); return; }
+  if (act === 'rename-ok') {
+    const input = app.querySelector('[data-rename]');
+    const it = book.items.find(x => x.id === b.dataset.id);
+    const name = S.cleanName(input.value);
+    if (!it) return;
+    if (!name) { say('物件の名前を書いてください。'); input.focus(); return; }
+    if (book.items.some(x => x.id !== it.id && x.name === name)) { say('同じ名前の物件がすでにあります。別の名前にしてください。'); input.focus(); return; }
+    it.name = name; editing = null; save(false); showHome();
+    say(`名前を「${name}」に変えました。`);
+    return;
+  }
+  if (act === 'delete') {
+    const it = book.items.find(x => x.id === b.dataset.id);
+    if (!it) return;
+    if (!confirm(`「${it.name}」を一覧から消しますか？\nこの物件の答えもすべて消えて、戻せません。\n（あとで使うかもしれないときは、先に結果の画面で「JSONで保存」してください）`)) return;
+    book.items = book.items.filter(x => x !== it);
+    if (book.cur === it.id) { book.cur = null; state = null; }
+    editing = null; save(false); showHome();
+    say(`「${it.name}」を消しました。`);
+    return;
+  }
+  if (b.dataset.id && !select(b.dataset.id)) return;
+  if (!state) { go('#/'); return; }
+
   if (act === 'resume') { const seq = buildSequence(state, D); const p = seq.find(s => s.key === state.pos) || seq.find(s => !getAns(s)) || seq[0]; go('#/q/' + encodeURIComponent(p.key)); return; }
   if (act === 'result') { go('#/result'); return; }
-  if (act === 'home') { go('#/'); return; }
-  if (act === 'clear') {
-    if (!confirm('この端末に保存している答えをすべて消して、最初から始めますか？（消した答えは戻せません）')) return;
-    state = S.emptyState(); S.clearLocal(); go('#/'); return;
-  }
   if (act === 'print') { window.print(); return; }
-  if (act === 'savejson') { S.download(`確認帖_${today()}.json`, S.serialize(state), 'application/json'); return; }
-  if (act === 'csv') { S.download(`確認帖_${today()}.csv`, toCSV(evaluate(state, D), state, D), 'text/csv'); return; }
+  if (act === 'savejson') { S.download(`確認帖_${S.fileSafe(state.name)}_${today()}.json`, S.serialize(state), 'application/json'); return; }
+  if (act === 'csv') { S.download(`確認帖_${S.fileSafe(state.name)}_${today()}.csv`, toCSV(evaluate(state, D), state, D), 'text/csv'); return; }
   if (act === 'tab') {
     app.querySelectorAll('[data-act="tab"]').forEach(t => t.setAttribute('aria-selected', String(t === b)));
     app.querySelectorAll('.tabpanel').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
@@ -305,15 +393,29 @@ function onInput(e) {
   }
 }
 
+// 名前の欄で Enter を押したら、となりのボタンと同じにする
+function onKey(e) {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  const el = e.target;
+  if (el.dataset.newname !== undefined) { e.preventDefault(); app.querySelector('[data-act="new"]')?.click(); }
+  else if (el.dataset.rename) { e.preventDefault(); app.querySelector('[data-act="rename-ok"]')?.click(); }
+}
+
+// 読み込んだファイルは、新しい物件として一覧に足す（今ある物件は消さない）
 async function onChange(e) {
   const el = e.target;
   if (el.dataset.act !== 'import' || !el.files?.[0]) return;
-  try {
-    const st = S.parseImport(await el.files[0].text());
-    if (hasAnswers(state) && !confirm('今の答えを、読み込んだファイルの内容に置きかえますか？')) return;
-    state = st; S.saveLocal(state); go('#/result');
-  } catch (err) { alert(err.message); }
+  const file = el.files[0];
   el.value = '';
+  try {
+    if (book.items.length >= S.MAX_ITEMS) throw new Error(`登録できるのは${S.MAX_ITEMS}件までです。使わない物件を消してから読み込んでください。`);
+    const it = S.parseImport(await file.text(), file.name.replace(/\.json$/i, ''));
+    it.name = S.uniqueName(it.name, book.items);
+    it.updated = new Date().toISOString();
+    book.items.push(it);
+    select(it.id);
+    go('#/result');
+  } catch (err) { alert(err.message); }
 }
 
 // ---------- 結果の画面 ----------
@@ -330,6 +432,7 @@ function showResult() {
   app.innerHTML = `
   <section class="card">
     <h1>結果：次に見る資料と、聞くこと</h1>
+    <p class="pname-line">物件：<b>${esc(state.name)}</b></p>
     <p>${esc(r.addr)}の土地と建物について、答えをもとに整理しました。入力していないことは「未確認」と書いています。</p>
     <div class="tiles">
       <div><b>${r.counts.asks}</b><span>聞くこと（件）</span></div>
@@ -343,6 +446,7 @@ function showResult() {
       <label class="button">JSONを読み込む<input type="file" accept=".json,application/json" data-act="import" class="visually-hidden"></label>
       <button data-act="csv">CSVで書き出す</button>
       <button class="quiet" data-act="resume">答えを直す</button>
+      <button class="quiet" data-act="home">物件の一覧へ</button>
     </div>
   </section>
 

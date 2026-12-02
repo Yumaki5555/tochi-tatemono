@@ -54,6 +54,17 @@ button:focus-visible, .button:focus-within, a:focus-visible, input:focus-visible
 /* 質問 */
 .crumb { margin: 0 0 6px; font-size: .9rem; color: var(--main); font-weight: 700; }
 .crumb .count { display: block; font-weight: 400; color: var(--sub); font-size: .8rem; }
+.crumb .pname-tag { color: var(--ink); }
+/* 物件の一覧 */
+.props { list-style: none; padding: 0; margin: 0 0 8px; }
+.prop { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.prop:first-child { border-top: none; padding-top: 0; }
+.prop .pname { margin: 4px 0 2px; overflow-wrap: anywhere; }
+.prop .note { margin: 0; }
+.curtag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--soft); color: var(--main); font-size: .78rem; font-weight: 600; vertical-align: middle; }
+.namebox { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 6px 0; }
+.namebox .field { flex: 1 1 15em; }
+.pname-line { margin: 0 0 6px; overflow-wrap: anywhere; }
 .bar { height: 6px; background: var(--soft); border-radius: 3px; margin-bottom: 14px; overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--main); }
 .w0{width:0}.w5{width:5%}.w10{width:10%}.w15{width:15%}.w20{width:20%}.w25{width:25%}.w30{width:30%}.w35{width:35%}.w40{width:40%}.w45{width:45%}.w50{width:50%}

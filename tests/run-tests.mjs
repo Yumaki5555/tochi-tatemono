@@ -2,7 +2,7 @@
 // tests/private/real-cases.json があれば、本物の登記簿から作った答えでも確かめる（公開しないフォルダ）。
 import { readFileSync, existsSync } from 'node:fs';
 import { evaluate, buildSequence, activeState, parseDate, makeScripts, toCSV, lawRef } from '../js/rules.js';
-import { serialize, parseImport } from '../js/storage.js';
+import { serialize, parseImport, normalizeBook, fromOld, uniqueName, cleanName, MAX_ITEMS, MAX_NAME } from '../js/storage.js';
 
 const root = new URL('../', import.meta.url);
 const J = p => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
@@ -202,6 +202,24 @@ run('まだ登記簿がない', { answers: { P01: { v: 'none' }, T01: { v: 'unk'
   ok(JSON.stringify(evaluate(back, data)) === JSON.stringify(evaluate(st, data)) && back.pos === 'B02#1', '保存して再開：同じ結果と同じ場所に戻る');
   let err = ''; try { parseImport('{"app":"other"}'); } catch (e) { err = e.message; }
   ok(/この確認帖で保存したファイルではありません/.test(err), '保存：ほかのファイルは読まない');
+}
+
+// ---- 物件を名前つきで複数登録 ----
+{
+  const named = parseImport(serialize({ ...base(), name: 'さくら町の集会所' }));
+  ok(named.name === 'さくら町の集会所' && named.id, '複数：保存したファイルに名前が入り、読み込むと戻る');
+  const oldFile = JSON.stringify({ app: 'tochi-tatemono', v: 1, state: base() });
+  ok(parseImport(oldFile, '確認帖_20261202').name === 'みどり市さくら町一丁目2番3号', '複数：前の版のファイルは所在地を名前にする');
+  ok(parseImport(JSON.stringify({ app: 'tochi-tatemono', v: 1, state: { answers: {} } }), '確認帖_20261202').name === '確認帖_20261202', '複数：所在地もないときはファイル名を名前にする');
+  const mig = fromOld(base());
+  ok(mig.items.length === 1 && mig.cur === mig.items[0].id && mig.items[0].name === 'みどり市さくら町一丁目2番3号'
+    && JSON.stringify(evaluate(mig.items[0], data)) === JSON.stringify(evaluate(base(), data)), '複数：前の版の答えは1件目として同じ結果で引き継ぐ');
+  ok(fromOld({ answers: {} }).items.length === 0, '複数：前の版に答えがなければ何も作らない');
+  const b = normalizeBook({ cur: 'nai', items: [{ id: 'a1', name: ' 甲 ' }, { id: 'a1', name: '乙' }, { name: '' }, ...Array.from({ length: 60 }, (_, k) => ({ name: 'x' + k }))] });
+  ok(b.items.length === MAX_ITEMS && new Set(b.items.map(x => x.id)).size === MAX_ITEMS, `複数：${MAX_ITEMS}件まで・番号は重ならない`);
+  ok(b.cur === null && b.items[0].name === '甲' && b.items[2].name === '名前のない物件', '複数：ない番号は開かない・空の名前は補う');
+  ok(uniqueName('甲', b.items) === '甲（2）' && uniqueName('甲', b.items, b.items[0].id) === '甲', '複数：同じ名前には（2）をつける');
+  ok(cleanName('a\u0000b\n  c') === 'ab c' && cleanName('あ'.repeat(99)).length === MAX_NAME, '複数：名前の制御文字を除き、長さを切る');
 }
 
 // ---- 本物の登記簿（手元だけ） ----
