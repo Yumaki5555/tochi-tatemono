@@ -62,14 +62,23 @@ function makeCtx(data, state, kind, n) {
     return (state.answers || {})[id];
   };
   const addr = ((state.answers || {}).P02?.addr || '').trim();
-  const ctx = { data, state, kind, n, ent, get, addr: addr || 'この施設（所在地：未確認）' };
-  if (kind === 'land') ctx.label = entLabel('土地', n, ent.L00?.label, ent.L00?.chiban && '地番' + ent.L00.chiban);
+  // 所在地を書いていないときは、問い合わせ文で自分が言い換える場所を示す
+  const ctx = { data, state, kind, n, ent, get, addr: addr || ADDR_SLOT, who: 'この施設' };
+  const many = ((kind === 'land' ? state.lands : state.bldgs) || []).length > 1;
+  if (kind === 'land') {
+    const chiban = String(ent.L00?.chiban || '').trim();
+    ctx.label = entLabel('土地', n, ent.L00?.label, chiban && '地番' + chiban);
+    ctx.who = chiban ? `地番${chiban}の土地` : many ? `${n + 1}つめの土地` : 'この土地';
+  }
   if (kind === 'bldg') {
-    ctx.label = entLabel('建物', n, ent.B00?.label, ent.B00?.kaoku && '家屋番号' + ent.B00.kaoku);
+    const kaoku = String(ent.B00?.kaoku || '').trim();
+    ctx.label = entLabel('建物', n, ent.B00?.label, kaoku && '家屋番号' + kaoku);
+    ctx.who = kaoku ? `家屋番号${kaoku}の建物` : many ? `${n + 1}つめの建物` : 'この建物';
     ctx.area = floorSum(ent.B05);
   }
   return ctx;
 }
+export const ADDR_SLOT = '［施設の住所または目印］';
 
 function entLabel(word, n, label, num) {
   const extra = [label && String(label).trim(), num && String(num).trim()].filter(Boolean).join('・');
@@ -181,14 +190,70 @@ function resolve(key, ctx) {
   return o ? (o.short || o.label) : '';
 }
 
+// [[ ]] の中に、わからないうめこみが1つでもあれば、その部分をまるごと出さない
+// （「未確認と登記されています」のような文を作らないため）
 export function fill(tpl, ctx) {
-  return tpl.replace(/\{([^{}]+)\}/g, (_, key) => {
-    if (key === 'target') return ctx.label || '';
-    if (key === 'addr') return ctx.addr;
-    if (key === 'area') return ctx.area == null ? UNK : fmtNum(ctx.area);
-    for (const alt of key.split('|')) { const v = resolve(alt, ctx); if (v) return v; }
-    return UNK;
-  });
+  const put = s => {
+    let unknown = false;
+    const out = s.replace(/\{([^{}]+)\}/g, (_, key) => { const v = valueOf(key, ctx); if (v == null) { unknown = true; return UNK; } return v; });
+    return { out, unknown };
+  };
+  return put(tpl.replace(/\[\[(.*?)\]\]/g, (_, inner) => { const r = put(inner); return r.unknown ? '' : r.out; })).out;
+}
+function valueOf(key, ctx) {
+  if (key === 'target') return ctx.label || '';
+  if (key === 'who') return ctx.who || 'この施設';
+  if (key === 'addr') return ctx.addr;
+  if (key === 'area') return ctx.area == null ? null : fmtNum(ctx.area);
+  for (const alt of key.split('|')) {
+    if (alt.startsWith('=')) return alt.slice(1);
+    const v = resolve(alt, ctx);
+    if (v) return v;
+  }
+  return null;
+}
+
+// ---------- 登記簿で見るところ（わからない欄を、土地・建物ごとに1文で） ----------
+const unkAns = a => !a || a.v === 'unk';
+const LOOK = {
+  land: { word: '土地', known: ['L01', '地目'], items: [
+    ['L01', '地目', unkAns], ['L02', '昔の地目（下線で消されたもの）', unkAns], ['L03', '分筆・合筆の記載', unkAns]] },
+  bldg: { word: '建物', known: ['B02.text|B02', '種類'], items: [
+    ['B02', '種類', unkAns], ['B03', '昔の種類（下線で消されたもの）', unkAns], ['B04', '階数', a => !a || !a.floors || a.floors === 'unk'],
+    ['B05', '床面積', unkAns], ['B06', '新築年月日', a => !a || a.v !== 'date'], ['B07', '増築などの記載', unkAns], ['B08', '附属建物の欄', unkAns]] }
+};
+function lookLines(act, data) {
+  const out = [];
+  for (const kind of ['land', 'bldg']) {
+    const L = LOOK[kind];
+    (kind === 'land' ? act.lands : act.bldgs).forEach((_, n) => {
+      const ctx = makeCtx(data, act, kind, n);
+      const miss = L.items.filter(([id, , isUnk]) => isUnk(ctx.get(id))).map(x => x[1]);
+      if (!miss.length) return;
+      const list = miss.length === 2 ? miss.join('と') : miss.join('・');
+      const ka = ctx.get(L.known[0].slice(0, 3));
+      const kv = ka?.v === 'other' && !ka.text ? null : valueOf(L.known[0], ctx); // 「ほかの種類」は書き写さない
+      out.push(kv && !miss.includes(L.known[1])
+        ? `${ctx.label}：${L.known[1]}は「${kv}」です。${list}は登記簿の表題部で確認してください。`
+        : `${ctx.label}：登記簿の表題部で、${L.word}の${list}を確認してください。`);
+    });
+  }
+  return out;
+}
+
+// 質問の数のいちばん多い場合（土地と建物が1つずつのとき）。出し分けに使う答えを全部の組み合わせで試す
+export function maxQuestions(data) {
+  const Q = qmap(data), ids = new Set();
+  const walk = c => { if (!c || typeof c !== 'object') return; if (c.q) ids.add(c.q); [c.all, c.any, c.none].forEach(x => (x || []).forEach(walk)); };
+  data.questions.questions.forEach(q => walk(q.show));
+  const keys = [...ids];
+  let max = 0;
+  const go = (i, answers) => {
+    if (i === keys.length) { max = Math.max(max, buildSequence({ answers, lands: [], bldgs: [] }, data).length); return; }
+    for (const v of [...(Q[keys[i]].options || []).map(o => o.v), null]) go(i + 1, v ? { ...answers, [keys[i]]: { v } } : answers);
+  };
+  go(0, {});
+  return max;
 }
 
 // ---------- 根拠 ----------
@@ -217,13 +282,18 @@ export function evaluate(state, data) {
     if (!topics.has(id)) {
       const t = R.topics[id];
       if (!t) throw new Error('ない話題: ' + id);
-      topics.set(id, { id, dept: t.dept, title: t.title, lead: fill(t.lead, site), close: t.close ? fill(t.close, site) : '', facts: [], points: [], notes: [], laws: new Set(t.laws) });
+      topics.set(id, { id, dept: t.dept, title: t.title, lead: fill(t.lead, site), close: t.close ? fill(t.close, site) : '', facts: [], points: [], says: [], notes: [], laws: new Set(t.laws) });
     }
     return topics.get(id);
   };
   const push = (arr, s) => { if (!arr.includes(s)) arr.push(s); };
   const apply = (rule, ctx) => {
-    for (const p of rule.points || []) { const t = topic(p.topic); push(t.points, fill(p.text, ctx)); (p.laws || []).forEach(l => t.laws.add(l)); }
+    for (const p of rule.points || []) {
+      const t = topic(p.topic), text = fill(p.text, ctx);
+      // says は points と同じ並び（電話用の話し言葉）
+      if (!t.points.includes(text)) { t.points.push(text); t.says.push(fill(p.say || p.text, ctx)); }
+      (p.laws || []).forEach(l => t.laws.add(l));
+    }
     for (const p of rule.facts || []) push(topic(p.topic).facts, fill(p.text, ctx));
     for (const p of rule.notes || []) push(topic(p.topic).notes, fill(p.text, ctx));
     (rule.docs || []).forEach(d => docs.add(d));
@@ -247,14 +317,43 @@ export function evaluate(state, data) {
     const d = DOC.docs[id];
     return { id, ...d, deptName: d.dept ? D.depts[d.dept].name : '', basis: (d.basis || []).map(b => lawRef(b, data)).filter(x => x && x.verified) };
   });
+  // 手元の登記簿で、自分で見る欄（法務局に聞くことには入れない）
+  const look = lookLines(act, data);
+  if (look.length) docList.unshift({ id: 'look', name: '登記簿で見るところ', where: '手元の登記簿（登記事項証明書）の表題部', how: '読み方がわからないときは、法務局に聞けます。', lines: look, dept: '', deptName: '', basis: [] });
 
-  return {
+  const addrKnown = site.addr !== ADDR_SLOT;
+  const r = {
     addr: site.addr,
-    counts: { asks: asks.length, docs: docList.length, depts: depts.length, done: done.length },
+    place: addrKnown ? site.addr : 'この施設',
+    // 聞くこと＝各窓口に出した質問の合計。聞く先＝質問のある窓口の数
+    counts: { asks: depts.reduce((s, d) => s + d.topics.reduce((a, t) => a + t.points.length, 0), 0), docs: docList.length, depts: depts.length, done: done.length },
     depts, docs: docList, done, memo,
     timeline: timeline(act, data),
     sheets: sheets(act, data, site)
   };
+  r.first = firstStep(act, data, r, addrKnown);
+  return r;
+}
+
+// 結果の冒頭に出す「まずすること」。結果に出している項目から、進め方の順（地番→登記簿→区域→役所の記録→聞く）で1つだけ選ぶ。
+// 確かめ済みの作業は勧めない
+function firstStep(act, data, r, addrKnown) {
+  const A = act.answers;
+  const shown = new Set(buildSequence(act, data).map(s => s.q));
+  const hasDoc = id => r.docs.some(d => d.id === id);
+  const asks = (dept, topic) => r.depts.some(d => d.id === dept && d.topics.some(t => t.id === topic));
+  const notSeen = id => shown.has(id) && !['rec', 'norec'].includes(A[id]?.v);
+  if (A.P01?.v === 'none' && asks('moj', 'moj_chiban'))
+    return { text: addrKnown ? `まず、施設の住所（${r.addr}）を伝えて、管轄の法務局に地番の調べ方を聞きましょう。` : 'まず、施設の住所を手元に用意し、管轄の法務局に地番の調べ方を聞きましょう。', to: 'dept-moj' };
+  if (hasDoc('look')) return { text: 'まず、手元の登記簿の表題部で、「登記簿で見るところ」に書いた欄を確かめましょう。', to: 'doc-look' };
+  if (A.B01?.v === 'notyet' && asks('moj', 'moj_chiban')) return { text: 'まず、法務局に、この土地の上にある建物の家屋番号を聞いて、建物の登記簿を取りましょう。', to: 'dept-moj' };
+  if (A.P01?.v === 'bldg' && hasDoc('toki_tochi')) return { text: 'まず、建物の登記簿の「所在」の欄にある地番で、土地の登記簿を取りましょう。', to: 'doc-toki_tochi' };
+  if ((!A.T01 || A.T01.v === 'unk') && hasDoc('toshizu')) return { text: 'まず、市町村の都市計画図で、この場所が市街化調整区域かどうかを確かめましょう。', to: 'doc-toshizu' };
+  if (notSeen('D01') && hasDoc('gaiyosho')) return { text: 'まず、建築の担当課の窓口で、建築計画概要書を見せてもらいましょう。', to: 'doc-gaiyosho' };
+  if (notSeen('D02') && hasDoc('kaihatsu_toroku')) return { text: 'まず、開発許可の担当課の窓口で、開発登録簿を見せてもらいましょう。', to: 'doc-kaihatsu_toroku' };
+  const d = r.depts[0];
+  if (d) return { text: `まず、${d.short}に電話して、「電話用の短い台本」の${d.topics.reduce((a, t) => a + t.points.length, 0)}点を聞きましょう。`, to: 'scripts' };
+  return null;
 }
 
 function timeline(act, data) {
@@ -321,11 +420,12 @@ function sheets(act, data, site) {
 // ---------- 問い合わせ文（電話・メール・窓口） ----------
 export function makeScripts(result) {
   return result.depts.map(d => {
-    const titles = d.topics.map((t, i) => `${i + 1}．${t.title}`);
+    // 電話では、結果の「聞くこと」と同じ質問を、短い話し言葉で読む
+    const says = d.topics.flatMap(t => t.says);
     const phone = [
       `${d.short}のご担当の方でしょうか。${result.addr}の土地と建物について、記録を確かめたくてお電話しました。`,
-      `うかがいたいのは、次の${d.topics.length}つです。`,
-      ...titles,
+      `うかがいたいのは、次の${says.length}点です。`,
+      ...says.map((s, i) => `${i + 1}．${s}`),
       '記録を見られる場所と、写しの取り方も教えてください。くわしい内容は、メールか窓口でお伝えしてもよいでしょうか。'
     ].join('\n');
     const body = d.topics.map(t => [
@@ -368,7 +468,10 @@ export function toCSV(result, state, data) {
     for (const p of t.points) rows.push(['聞くこと', d.name, t.title, p]);
     rows.push(['根拠', d.name, t.title, t.laws.map(l => l.label).join('、')]);
   }
-  for (const x of result.docs) rows.push(['見る資料', x.where, x.name, x.how]);
+  for (const x of result.docs) {
+    rows.push(['見る資料', x.where, x.name, x.how]);
+    for (const l of x.lines || []) rows.push(['登記簿で見るところ', x.where, '', l]);
+  }
   for (const x of result.done) rows.push(['確かめ済み', '', '', x]);
   for (const x of result.memo) rows.push(['整理のための記録', '', '', x]);
   for (const x of result.timeline) rows.push(['時系列', x.kind, x.date, x.text]);

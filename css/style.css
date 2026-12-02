@@ -148,6 +148,14 @@ button.linkish {
   min-height: 0; padding: 2px 0; border: none; background: none; color: var(--main);
   font-size: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
 }
+/* 結果の冒頭の「まずすること」 */
+.first { border-left: 6px solid var(--hl); background: #fff8e6; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.first-h { margin: 0; font-weight: 700; font-size: .9rem; color: var(--warn); }
+.first-t { margin: 2px 0 4px; font-size: 1.08rem; font-weight: 700; line-height: 1.6; }
+.fixnote { background: var(--soft); border-radius: 8px; padding: 8px 12px; font-size: .92rem; }
+.hint { font-weight: 700; margin: 8px 0 4px; }
+ul.look { margin: 6px 0; padding-left: 1.2em; }
+ul.look li { margin: 2px 0; }
 .sites-box { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
 .sites-box > summary { display: flex; align-items: center; list-style: none; }
 .sites-box > summary::-webkit-details-marker { display: none; }

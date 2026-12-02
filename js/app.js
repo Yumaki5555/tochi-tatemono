@@ -1,5 +1,5 @@
 // 画面。判定は rules.js、保存は storage.js にまかせる。
-import { buildSequence, evaluate, makeScripts, toCSV, parseDate, floorSum, answerText } from './rules.js';
+import { buildSequence, evaluate, makeScripts, toCSV, parseDate, floorSum, answerText, maxQuestions } from './rules.js';
 import * as S from './storage.js';
 
 const TODOKERU = 'https://yumaki5555.github.io/todokeru/';
@@ -10,6 +10,8 @@ let book = S.normalizeBook({}); // 登録した物件の一覧
 let state = null; // 今開いている物件（答え＋名前）
 let draft = null; // 今の画面で選びかけの答え
 let editing = null; // 名前を変えている物件の番号
+// 結果の「答えの一覧」から1つの答えを直しているとき：{ keys: 直す前に出ていた質問, seen: 直す途中で開いた質問 }
+let fixing = null;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const today = () => new Date().toLocaleDateString('sv-SE').replace(/-/g, '');
@@ -44,6 +46,7 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 function route() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   draft = null; editing = null;
+  if (!h.startsWith('/q/')) fixing = null;
   if (h.startsWith('/q/') && state) showQuestion(h.slice(3));
   else if (h === '/result' && state) showResult();
   else { if (h !== '/') history.replaceState(null, '', '#/'); showHome(); }
@@ -83,7 +86,15 @@ function currentStep() {
 function commit(step, ans) {
   setAns(step, ans);
   const seq = buildSequence(state, D);
-  const next = seq[seq.findIndex(s => s.key === step.key) + 1];
+  const i = seq.findIndex(s => s.key === step.key);
+  if (fixing) {
+    // 直したことで新しく出てきた質問だけを聞いて、結果に戻る（ほかの答えはそのまま）
+    fixing.seen.add(step.key);
+    const add = seq.slice(i + 1).find(s => !fixing.keys.has(s.key) && !fixing.seen.has(s.key));
+    go(add ? '#/q/' + encodeURIComponent(add.key) : '#/result');
+    return;
+  }
+  const next = seq[i + 1];
   go(next ? '#/q/' + encodeURIComponent(next.key) : '#/result');
 }
 // 答えた質問の数／今の質問の数
@@ -146,12 +157,13 @@ function showHome() {
   app.innerHTML = `
   <section class="card intro">
     <h1>登記簿から、次に見る資料と聞く先を整理します</h1>
-    <p>土地や建物の登記簿（登記事項証明書）を手元に置いて、質問に1つずつ答えてください。最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>
+    <p>土地や建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>
+    <div class="btns">${book.items.length ? '<button class="primary" data-act="jump" data-to="start">登録した物件へ ▾</button>' : '<button class="primary" data-act="jump" data-to="start" data-focus="[data-newname]">はじめる ▾</button>'}</div>
     <h2 class="small">進め方</h2>
     ${stepsHTML()}
     ${sitesHTML()}
   </section>
-  <section class="card">
+  <section class="card" id="start">
     <h2>登録した物件</h2>
     ${book.items.length ? `<ul class="props">${book.items.map(itemHTML).join('')}</ul>` : '<p>まだ登録した物件はありません。下で名前を書いて登録してください。</p>'}
     <h2 class="small">新しい物件を登録する</h2>
@@ -160,6 +172,7 @@ function showHome() {
       <label class="field" for="f-newname">物件の名前（自分で決めて書きます）<input id="f-newname" type="text" data-newname maxlength="${S.MAX_NAME}" placeholder="例：さくら町の集会所" autocomplete="off"></label>
       <button class="primary" data-act="new">登録してはじめる</button>
     </div>
+    <p class="hint">質問の数は答えによって変わります（土地と建物が1つずつなら最大${maxQuestions(D)}問）。わからない項目は、そのまま進めます。</p>
     <p class="note">あとで見分けやすい名前にしてください（${S.MAX_NAME}文字まで。あとから変えられます）。持ち主の名前は書かないでください。</p>`}
     <p class="msg" role="alert" aria-live="polite"></p>
     <div class="btns">
@@ -193,13 +206,14 @@ function showQuestion(key) {
   <section class="card question" data-q="${esc(q.id)}">
     <p class="crumb"><span class="pname-tag">${esc(state.name)}</span> ▸ ${esc(sec)}${step.kind ? ' ▸ ' + esc(entName(step)) : ''}<span class="count">質問 ${i + 1}／${seq.length}（答えによって増えたり減ったりします）</span></p>
     <div class="bar" aria-hidden="true"><span class="w${Math.round((i + 1) / seq.length * 20) * 5}"></span></div>
+    ${fixing ? '<p class="fixnote">答えを直しています。答えると結果の画面に戻ります（直したことで新しく必要になった質問があれば、先にそれだけ聞きます）。</p>' : ''}
     <h1 class="qtext">${esc(q.text)}</h1>
     ${q.help ? `<p class="help">${esc(q.help)}</p>` : ''}
     ${q.sample ? `<details class="sample" open><summary>見本で場所を見る（架空の登記簿）</summary><div class="sample-body" data-doc="${esc(q.sample.doc)}"></div></details>` : ''}
     <div class="answer">${answerArea(q, step)}</div>
     <p class="msg" role="alert" aria-live="polite"></p>
     <div class="nav">
-      <button data-act="back">← 戻る</button>
+      ${fixing ? '<button data-act="result">結果に戻る（直さない）</button>' : '<button data-act="back">← 戻る</button>'}
       <button class="quiet" data-act="home">物件の一覧へ</button>
     </div>
   </section>`;
@@ -307,6 +321,15 @@ async function onClick(e) {
     box.querySelector('summary').focus({ preventScroll: true });
     return;
   }
+  // 同じ画面の中の場所へ動く（# はページの切り替えに使っているので、リンクにしない）
+  if (act === 'jump') {
+    const el = document.getElementById(b.dataset.to);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const f = b.dataset.focus && el.querySelector(b.dataset.focus);
+    if (f) f.focus({ preventScroll: true });
+    return;
+  }
 
   // 物件の一覧での操作
   if (act === 'new') {
@@ -350,6 +373,12 @@ async function onClick(e) {
 
   if (act === 'resume') { const seq = buildSequence(state, D); const p = seq.find(s => s.key === state.pos) || seq.find(s => !getAns(s)) || seq[0]; go('#/q/' + encodeURIComponent(p.key)); return; }
   if (act === 'result') { go('#/result'); return; }
+  if (act === 'fix') {
+    const key = b.dataset.key;
+    fixing = { keys: new Set(buildSequence(state, D).map(s => s.key)), seen: new Set() };
+    go('#/q/' + encodeURIComponent(key));
+    return;
+  }
   if (act === 'print') { window.print(); return; }
   if (act === 'savejson') { S.download(`確認帖_${S.fileSafe(state.name)}_${today()}.json`, S.serialize(state), 'application/json'); return; }
   if (act === 'csv') { S.download(`確認帖_${S.fileSafe(state.name)}_${today()}.csv`, toCSV(evaluate(state, D), state, D), 'text/csv'); return; }
@@ -449,8 +478,11 @@ async function onChange(e) {
 }
 
 // ---------- 結果の画面 ----------
+// 出典の最終確認日：data/laws.json の verified（tools/check-links.mjs が原文と照らし合わせた日）だけを出す。
+// 開いた日などで埋めない。記録がなければ「確認日未記録」
+const ymd = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : ''; };
 function lawList(laws) {
-  return `<ul class="laws">${laws.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>：${esc(l.about)}（照らし合わせた日 ${esc(l.verified)}）</li>`).join('')}</ul>`;
+  return `<ul class="laws">${laws.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>：${esc(l.about)}（${ymd(l.verified) ? '出典の最終確認日 ' + esc(ymd(l.verified)) : '確認日未記録'}）</li>`).join('')}</ul>`;
 }
 
 function showResult() {
@@ -463,7 +495,8 @@ function showResult() {
   <section class="card">
     <h1>結果：次に見る資料と、聞くこと</h1>
     <p class="pname-line">物件：<b>${esc(state.name)}</b></p>
-    <p>${esc(r.addr)}の土地と建物について、答えをもとに整理しました。入力していないことは「未確認」と書いています。</p>
+    ${r.first ? `<div class="first"><p class="first-h">まずすること</p><p class="first-t">${esc(r.first.text)}</p><button type="button" class="linkish noprint" data-act="jump" data-to="${esc(r.first.to)}">くわしくは下へ ▾</button></div>` : ''}
+    <p>${esc(r.place)}の土地と建物について、答えをもとに整理しました。</p>
     <div class="tiles">
       <div><b>${r.counts.asks}</b><span>聞くこと（件）</span></div>
       <div><b>${r.counts.docs}</b><span>見る資料（件）</span></div>
@@ -485,7 +518,7 @@ function showResult() {
     <p class="note">${esc(D.departments.note)}</p>
     <p class="todokeru noprint">窓口の探し方や、電話・メールのしかたは、姉妹サイト<a href="${TODOKERU}" target="_blank" rel="noopener">「声を届ける」</a>で調べられます（別のサイトが開きます）。</p>
     ${r.depts.map(d => `
-    <article class="dept">
+    <article class="dept" id="dept-${esc(d.id)}">
       <h3>${esc(d.name)}</h3>
       <p class="what">受け持つこと：${esc(d.what)}。${esc(d.note)}</p>
       ${d.topics.map(t => `
@@ -500,7 +533,7 @@ function showResult() {
     </article>`).join('')}
   </section>
 
-  <section class="card">
+  <section class="card" id="scripts">
     <h2>問い合わせ文</h2>
     <div class="tabs noprint" role="tablist">${tabs.map(([k, label], i) => `<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${i === 0}">${label}</button>`).join('')}</div>
     ${tabs.map(([k, label], i) => `
@@ -512,7 +545,7 @@ function showResult() {
 
   <section class="card">
     <h2>次に見る資料</h2>
-    ${r.docs.length ? `<ol class="docs">${r.docs.map(x => `<li><b>${esc(x.name)}</b><br><span class="where">どこで：${esc(x.where)}</span><br>${esc(x.how)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">サイトを開く</a>` : ''}${x.basis.length ? `<details class="basis"><summary>根拠</summary>${lawList(x.basis)}</details>` : ''}</li>`).join('')}</ol>` : '<p>いまの答えでは、新しく見る資料はありません。</p>'}
+    ${r.docs.length ? `<ol class="docs">${r.docs.map(x => `<li id="doc-${esc(x.id)}"><b>${esc(x.name)}</b><br><span class="where">どこで：${esc(x.where)}</span><br>${x.lines ? `<ul class="look">${x.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${esc(x.how)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">サイトを開く</a>` : ''}${x.basis.length ? `<details class="basis"><summary>根拠</summary>${lawList(x.basis)}</details>` : ''}</li>`).join('')}</ol>` : '<p>いまの答えでは、新しく見る資料はありません。</p>'}
   </section>
 
   ${r.timeline.length ? `
@@ -542,7 +575,7 @@ function showResult() {
 
   <section class="card noprint">
     <details><summary>答えの一覧（直したい答えを選べます）</summary>
-      <table class="answers"><tbody>${seq.map(s => { const q = qmap[s.q]; return `<tr><td>${esc(entName(s))}</td><td>${esc(q.text)}</td><td>${esc(answerText(q, getAns(s)))}</td><td><a href="#/q/${encodeURIComponent(s.key)}">直す</a></td></tr>`; }).join('')}</tbody></table>
+      <table class="answers"><tbody>${seq.map(s => { const q = qmap[s.q]; return `<tr><td>${esc(entName(s))}</td><td>${esc(q.text)}</td><td>${esc(answerText(q, getAns(s)))}</td><td><button type="button" class="linkish" data-act="fix" data-key="${esc(s.key)}">直す</button></td></tr>`; }).join('')}</tbody></table>
     </details>
   </section>`;
 }

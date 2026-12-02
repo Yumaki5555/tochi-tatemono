@@ -1,7 +1,7 @@
 // 第1版のテスト（設計メモ第11節）。使い方：node tests/run-tests.mjs
 // tests/private/real-cases.json があれば、本物の登記簿から作った答えでも確かめる（公開しないフォルダ）。
 import { readFileSync, existsSync } from 'node:fs';
-import { evaluate, buildSequence, activeState, parseDate, makeScripts, toCSV, lawRef } from '../js/rules.js';
+import { evaluate, buildSequence, activeState, parseDate, makeScripts, toCSV, lawRef, maxQuestions, ADDR_SLOT } from '../js/rules.js';
 import { serialize, parseImport, normalizeBook, fromOld, uniqueName, cleanName, MAX_ITEMS, MAX_NAME } from '../js/storage.js';
 
 const root = new URL('../', import.meta.url);
@@ -38,7 +38,22 @@ function common(r, name, st) {
     ok(t.points.length === new Set(t.points).size, `${name}：${t.title} の中で同じ点が重ならない`);
   }
   ok(!!topicOf(r, 'shobo'), `${name}：消防の基本の確認事項が出る`);
-  ok(r.counts.asks === topics.length && r.counts.depts === r.depts.length && r.counts.docs === r.docs.length, `${name}：件数が中身と合う`);
+  // 聞くこと＝各窓口に出した質問の合計（電話・メールで重ねて数えない）、聞く先＝質問のある窓口の数
+  ok(r.counts.asks === topics.reduce((a, t) => a + t.points.length, 0) && r.counts.depts === r.depts.length && r.depts.every(d => d.topics.some(t => t.points.length)) && r.counts.docs === r.docs.length, `${name}：件数が中身と合う`);
+  ok(topics.every(t => t.says.length === t.points.length), `${name}：電話用の言い方が聞くことと同じ数`);
+  const scripts = makeScripts(r);
+  ok(scripts.every(s => { const d = r.depts.find(x => x.id === s.dept); const says = d.topics.flatMap(t => t.says); return says.every(x => s.phone.includes(x)) && s.phone.includes(`次の${says.length}点`); }), `${name}：電話の台本に、聞くことが話し言葉で全部入る`);
+  // 表（施設カルテ）は空いた欄を「未確認」と書くので除き、文の中には「未確認」を出さない
+  const { sheets, ...rest } = r;
+  const unk = (JSON.stringify(rest) + JSON.stringify(scripts)).match(/[^"]{0,30}未確認[^"]{0,30}/);
+  ok(!unk, `${name}：文の中に「未確認」を書かない ${unk ? unk[0] : ''}`);
+  const strs = []; JSON.stringify([r, scripts], (k, v) => { if (typeof v === 'string') strs.push(v); return v; });
+  ok(!strs.some(x => /\[\[|\]\]/.test(x)), `${name}：[[ ]] が残らない`);
+  const addr = ((st.answers || {}).P02?.addr || '').trim();
+  ok(addr ? !all(r).includes(ADDR_SLOT) : scripts.every(s => s.phone.includes(ADDR_SLOT) && s.email.includes(ADDR_SLOT)), `${name}：所在地が空なら、問い合わせ文に言い換える場所を示す`);
+  ok(!r.first || ['scripts', ...r.depts.map(d => 'dept-' + d.id), ...r.docs.map(d => 'doc-' + d.id)].includes(r.first.to), `${name}：まずすることは結果に出している項目から選ぶ`);
+  const A = activeState(st, data).answers;
+  ok(!(r.first?.to === 'doc-toshizu' && A.T01 && A.T01.v !== 'unk') && !(r.first?.to === 'doc-gaiyosho' && ['rec', 'norec'].includes(A.D01?.v)) && !(r.first?.to === 'doc-kaihatsu_toroku' && ['rec', 'norec'].includes(A.D02?.v)), `${name}：確かめ済みの作業を勧めない`);
   ok(r.docs.every(d => d.where && d.how), `${name}：資料に「どこで・どうやって」がある`);
   const csv = toCSV(r, st, data);
   ok(csv.split('\r\n').length > 3, `${name}：CSVを書き出せる`);
@@ -166,10 +181,60 @@ const unkAll = { answers: { P01: { v: 'both' }, B09: { v: 'unk' }, T01: { v: 'un
   lands: [{ L01: { v: 'unk' }, L02: { v: 'unk' }, L03: { v: 'unk' }, L05: { v: 'unk' }, L06: { v: 'unk' } }],
   bldgs: [{ B02: { v: 'unk' }, B03: { v: 'unk' }, B04: { v: 'unk', floors: 'unk' }, B05: { v: 'unk' }, B06: { v: 'unk' }, B07: { v: 'unk' }, B08: { v: 'unk' }, B10: { v: 'unk' }, B11: { v: 'unk' }, BX: { v: 'no' } }] };
 run('全部「わからない」', unkAll, r => {
-  ok(topicOf(r, 'moj_yomikata')?.points.length >= 8, '全部わからない：登記簿の読み方を法務局に聞く');
+  const look = r.docs.find(d => d.id === 'look');
+  ok(r.docs[0] === look && look.lines.length === 2 && /^土地1：登記簿の表題部で、土地の地目・/.test(look.lines[0]) && /^建物1：登記簿の表題部で、建物の種類・/.test(look.lines[1]), '全部わからない：登記簿で見るところに、土地・建物ごとに見る欄をまとめる');
+  ok(!r.depts.some(d => d.id === 'moj'), '全部わからない：登記簿の欄の読み取りは、法務局に聞くことに入れない');
   ok(!!topicOf(r, 'toshi_kuiki') && /どう把握しているか/.test(pts(r, 'kenchiku_kiroku')), '全部わからない：区域と使われ方を聞く');
-  ok(/所在地：未確認/.test(all(r)) && /未確認/.test(pts(r, 'kenchiku_kiroku')), '全部わからない：入力していないことは「未確認」');
+  ok(/^建物1：建築確認・完了検査の記録/.test(pts(r, 'kenchiku_kiroku')), '全部わからない：わからない種類・新築日を「登記されています」と書かない');
+  ok(r.first?.to === 'doc-look', '全部わからない：まずすることは、手元の登記簿で見るところ');
 });
+
+// ---- 依頼の例（2026-12-02）：わかっている項目は残し、わからない欄だけ案内する ----
+{
+  const one = (b) => evaluate({ answers: { P01: { v: 'bldg' }, T01: { v: 'shigaika' }, U01: { v: 'no' }, D01: { v: 'notyet' }, B09: { v: 'no' } }, lands: [],
+    bldgs: [{ B03: { v: 'none' }, B04: { v: 'same', floors: '2' }, B05: { v: 'val', areas: ['50', '50'] }, B07: { v: 'no' }, B08: { v: 'no' }, BX: { v: 'no' }, ...b }] }, data);
+  const l1 = one({ B02: { v: 'unk' }, B06: { v: 'unk' } }).docs.find(d => d.id === 'look')?.lines;
+  ok(l1?.[0] === '建物1：登記簿の表題部で、建物の種類と新築年月日を確認してください。', '例：種類も新築日も不明');
+  const r2 = one({ B02: { v: 'shukai' }, B06: { v: 'unk' } });
+  ok(r2.docs.find(d => d.id === 'look')?.lines[0] === '建物1：種類は「集会所」です。新築年月日は登記簿の表題部で確認してください。', '例：種類だけ判明');
+  ok(!/未確認/.test(pts(r2, 'kenchiku_kiroku')) && /登記の種類は「集会所」です。建築確認/.test(pts(r2, 'kenchiku_kiroku')), '例：種類だけ判明：聞くことには種類だけ書く');
+  const r3 = evaluate({ answers: { P01: { v: 'none' }, T01: { v: 'chosei' }, T02: { v: 'unk' }, U01: { v: 'unk' } }, lands: [], bldgs: [] }, data);
+  ok(r3.first?.text === 'まず、施設の住所を手元に用意し、管轄の法務局に地番の調べ方を聞きましょう。', '例：登記簿なし：まず法務局に地番の調べ方を聞く');
+  ok(makeScripts(r3).find(s => s.dept === 'toshi').phone.includes('この土地が市街化調整区域に入ったのは、いつですか？'), '例：電話の台本に具体的な質問が入る');
+}
+
+// ---- 質問の数（はじめの画面の「最大○問」） ----
+{
+  const full = { answers: { P01: { v: 'both' }, T01: { v: 'chosei' }, U01: { v: 'yes' } }, lands: [{}], bldgs: [{}] };
+  ok(maxQuestions(data) === buildSequence(full, data).length && maxQuestions(data) === 27, `最大の質問数は、土地と建物が1つずつで27問（計算：${maxQuestions(data)}）`);
+}
+
+// ---- いろいろな答え（わからない・答えていないを混ぜて）でも、上の決まりが守られる ----
+{
+  let seed = 12345;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const sample = f => f.type === 'select' ? pick(f.options).v : f.type === 'date' ? pick(['平成5年', '2021年3月', '昭和50年4月1日', '令和2年']) : f.type === 'number' ? '120' : 'テスト';
+  const ansFor = q => {
+    if (rnd() < 0.2) return undefined;
+    if (q.type === 'date') return rnd() < 0.5 ? { v: 'unk' } : { v: 'date', date: sample(q.fields[0]) };
+    if (q.type === 'areas') return rnd() < 0.5 ? { v: 'unk' } : { v: 'val', areas: [pick(['80', '150', '250']), '40'] };
+    const a = q.options ? { v: pick(q.options).v } : {};
+    for (const f of q.fields || []) if (rnd() < 0.6 || f.required) a[f.k] = sample(f);
+    return a;
+  };
+  for (let k = 0; k < 300; k++) {
+    const st = { answers: {}, lands: [{}, {}], bldgs: [{}, {}] };
+    for (const q of data.questions.questions) {
+      if (!q.each) { const a = ansFor(q); if (a) st.answers[q.id] = a; continue; }
+      for (const e of q.each === 'land' ? st.lands : st.bldgs) { const a = ansFor(q); if (a) e[q.id] = a; }
+    }
+    const r = evaluate(st, data);
+    const before = fail;
+    common(r, `いろいろな答え${k + 1}`, st);
+    if (fail > before) { console.log(JSON.stringify(st)); break; }
+  }
+}
 run('全部「問題なし」', merge(base(), s => { s.answers.U01 = { v: 'no' }; }), r => {
   ok(r.depts.map(d => d.id).join() === 'kenchiku,shobo', '問題なし：建築の記録と消防だけ聞く');
   ok(!/問題なし|問題ありません|適合しています/.test(all(r)), '問題なし：問題なしとは書かない');
