@@ -57,7 +57,7 @@ log(`確認日 ${today}`);
 log('■ 条文（e-Gov 法令API）');
 for (const a of lawsData.articles) {
   const law = lawsData.laws[a.law];
-  const label = a.art.startsWith('別表') ? a.art : `第${a.art.replace(/_/g, '条の').replace(/^(\d+)$/, '$1条')}`;
+  const label = a.art.startsWith('別表') ? a.art : `第${a.art.replace('_', '条の').replace(/_/g, 'の').replace(/^(\d+)$/, '$1条')}`;
   try {
     const miss = missing(await lawText(law.id, a.art), a.check);
     log(`${miss.length ? 'NG' : 'OK'} ${law.name} ${label}${miss.length ? ' 合わない語句：' + miss.join(' / ') : ''}`);

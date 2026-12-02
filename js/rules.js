@@ -257,12 +257,15 @@ export function maxQuestions(data) {
 }
 
 // ---------- 根拠 ----------
+// 条の番号の表し方：93_2 → 93条の2、349_3_2 → 349条の3の2
+export const artLabel = art => art.replace('_', '条の').replace(/_/g, 'の').replace(/^(\d+)$/, '$1条');
+
 export function lawRef(id, data) {
   const L = data.laws;
   const a = L.articles.find(x => x.id === id);
   if (a) {
     const law = L.laws[a.law];
-    const label = a.art.startsWith('別表') ? `${law.name} ${a.art}` : `${law.name} 第${a.art.replace(/_/g, '条の').replace(/^(\d+)$/, '$1条')}`;
+    const label = a.art.startsWith('別表') ? `${law.name} ${a.art}` : `${law.name} 第${artLabel(a.art)}`;
     const anchor = a.art.startsWith('別表') ? '' : '#Mp-At_' + a.art;
     return { id, label, about: a.about, url: `https://laws.e-gov.go.jp/law/${law.id}${anchor}`, verified: a.verified };
   }
@@ -411,7 +414,7 @@ function sheets(act, data, site) {
       ['建築の記録', isB && n === 0 ? ({ rec: `建築計画概要書あり：${v(site, 'D01.yoto')}、${v(site, 'D01.date')}、検査済証 ${v(site, 'D01.kensa')}`, norec: '建築計画概要書に記録なし（理由を聞く）', notyet: 'まだ見ていない' })[site.get('D01')?.v] || UNK : isB ? 'まだ見ていない（建築の担当課で見る）' : '―'],
       ['開発許可の記録', site.get('T01')?.v === 'chosei' ? ({ rec: `開発登録簿あり：${v(site, 'D02.yoto')}、${v(site, 'D02.date')}`, norec: '開発登録簿に記録なし（第43条の記録も別に聞く）', notyet: 'まだ見ていない' })[site.get('D02')?.v] || UNK : site.get('T01')?.v === 'unk' || !site.get('T01') ? `${UNK}（区域を先に確かめる）` : '市街化調整区域ではない'],
       ['消防の記録', `${UNK}（消防署に用途の区分と届出を聞く）`],
-      ['税（固定資産税・法人税）', 'この確認帖では扱いません']
+      ['税（固定資産税・法人税）', `固定資産税：${UNK}（個別の中身は持ち主にしか教えてもらえないため、気づいたことを固定資産税の担当課に伝えて確かめてもらう）／法人税：この確認帖では扱いません`]
     ] };
   });
   return { lands, bldgs, check };
@@ -423,10 +426,10 @@ export function makeScripts(result) {
     // 電話では、結果の「聞くこと」と同じ質問を、短い話し言葉で読む
     const says = d.topics.flatMap(t => t.says);
     const phone = [
-      `${d.short}のご担当の方でしょうか。${result.addr}の土地と建物について、記録を確かめたくてお電話しました。`,
+      `${d.short}のご担当の方でしょうか。${result.addr}の土地と建物について、${d.phoneWhy || '記録を確かめたくて'}お電話しました。`,
       `うかがいたいのは、次の${says.length}点です。`,
       ...says.map((s, i) => `${i + 1}．${s}`),
-      '記録を見られる場所と、写しの取り方も教えてください。くわしい内容は、メールか窓口でお伝えしてもよいでしょうか。'
+      d.phoneClose || '記録を見られる場所と、写しの取り方も教えてください。くわしい内容は、メールか窓口でお伝えしてもよいでしょうか。'
     ].join('\n');
     const body = d.topics.map(t => [
       `■ ${t.title}`,
