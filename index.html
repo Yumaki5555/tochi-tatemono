@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>土地と建物の確認帖</title>
+<meta name="description" content="登記簿を手元に、次に見る資料と、どの課に何を聞くかを1枚にまとめます。宗教施設・集会所などの土地と建物。">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="#/">土地と建物の確認帖</a>
+  <p class="sub">登記簿から、次に見る資料と聞く先を整理します（宗教施設・集会所などの土地と建物）</p>
+</header>
+
+<main id="app" tabindex="-1">
+  <noscript><p>この確認帖は JavaScript を使います。ブラウザの設定で JavaScript を有効にしてください。</p></noscript>
+  <p class="loading">読み込んでいます…</p>
+</main>
+
+<footer class="site">
+  <p>入力した内容は、この端末（ブラウザ）の中だけに保存されます。外のサーバーへは送りません。</p>
+  <p>この確認帖は、法律に合っているかどうかを決めるものではありません。どの資料を見て、どこに何を聞くかを整理するためのものです。</p>
+  <p class="links">関連するサイト：
+    <a href="https://yumaki5555.github.io/kurashi-navi/" target="_blank" rel="noopener">暮らしの問題解決ナビ</a>
+    ／<a href="https://yumaki5555.github.io/mosque-map/" target="_blank" rel="noopener">モスクマップ</a>
+    ／<a href="https://yumaki5555.github.io/todokeru/" target="_blank" rel="noopener">声を届ける</a>
+  </p>
+</footer>
+
+<!-- 登記簿の見本（架空）。質問に合わせて data-k の欄を枠で強調する -->
+<template id="tpl-land">
+  <figure class="toki" aria-label="土地の登記簿の見本（架空）">
+    <span class="wm" aria-hidden="true">見本（架空）</span>
+    <div class="toki-title">表題部（土地の表示）</div>
+    <table>
+      <tr><th>所在</th><td colspan="3" data-k="l-shozai">みどり市さくら町一丁目</td></tr>
+      <tr><th>①地番</th><th>②地目</th><th>③地積 ㎡</th><th>原因及びその日付〔登記の日付〕</th></tr>
+      <tr><td data-k="l-chiban">123番4</td><td data-k="l-old"><u>畑</u></td><td><u>310</u></td><td data-k="l-genin">123番から分筆<br>〔昭和50年5月20日〕</td></tr>
+      <tr><td></td><td data-k="l-chimoku">宅地</td><td data-k="l-chiseki">300</td><td data-k="l-genin">②③平成10年4月1日地目変更<br>〔平成10年4月20日〕</td></tr>
+    </table>
+    <div class="toki-title">権利部（甲区）（所有権に関する事項）</div>
+    <table>
+      <tr><th>順位番号</th><th>登記の目的</th><th>受付年月日・受付番号</th><th>権利者その他の事項</th></tr>
+      <tr><td>1</td><td>所有権移転</td><td>昭和50年6月1日<br>第1234号</td><td>原因 昭和50年6月1日売買<br>所有者 （見本のため省略）</td></tr>
+      <tr><td data-k="l-kouku">2</td><td data-k="l-kouku">所有権移転</td><td data-k="l-kouku">令和2年3月10日<br>第5678号</td><td data-k="l-kouku">原因 令和2年3月1日売買<br>所有者 （見本のため省略）</td></tr>
+    </table>
+    <figcaption>＊下線のあるものは抹消事項（今は使われていない昔の記録）であることを示す。地名・番号・日付はすべて架空です。</figcaption>
+  </figure>
+</template>
+
+<template id="tpl-bldg">
+  <figure class="toki" aria-label="建物の登記簿の見本（架空）">
+    <span class="wm" aria-hidden="true">見本（架空）</span>
+    <div class="toki-title">表題部（主である建物の表示）</div>
+    <table>
+      <tr><th>所在</th><td colspan="3" data-k="b-shozai">みどり市さくら町一丁目 123番地4</td></tr>
+      <tr><th>家屋番号</th><td colspan="3" data-k="b-kaoku">123番4</td></tr>
+      <tr><th>①種類</th><th>②構造</th><th>③床面積 ㎡</th><th>原因及びその日付〔登記の日付〕</th></tr>
+      <tr><td data-k="b-old"><u>居宅</u></td><td><u>木造かわらぶき平家建</u></td><td><u>1階 120：00</u></td><td data-k="b-genin">平成5年6月1日新築<br>〔平成5年7月1日〕</td></tr>
+      <tr><td data-k="b-shurui">集会所</td><td data-k="b-kozo">木造かわらぶき2階建</td><td data-k="b-yuka">1階 120：00<br>2階 80：00</td><td data-k="b-genin">①②③平成25年8月1日種類変更・増築<br>〔平成25年9月2日〕</td></tr>
+    </table>
+    <div class="toki-title">表題部（附属建物の表示）</div>
+    <table>
+      <tr><th>符号</th><th>①種類</th><th>②構造</th><th>③床面積 ㎡</th><th>原因及びその日付</th></tr>
+      <tr><td data-k="b-fuzoku">1</td><td data-k="b-fuzoku">物置</td><td data-k="b-fuzoku">軽量鉄骨造亜鉛メッキ鋼板ぶき平家建</td><td data-k="b-fuzoku">15：00</td><td data-k="b-fuzoku">平成5年6月1日新築</td></tr>
+    </table>
+    <div class="toki-title">権利部（甲区）（所有権に関する事項）</div>
+    <table>
+      <tr><th>順位番号</th><th>登記の目的</th><th>受付年月日・受付番号</th><th>権利者その他の事項</th></tr>
+      <tr><td>1</td><td>所有権保存</td><td>平成5年7月10日<br>第2345号</td><td>所有者 （見本のため省略）</td></tr>
+      <tr><td data-k="b-kouku">2</td><td data-k="b-kouku">所有権移転</td><td data-k="b-kouku">平成24年11月5日<br>第6789号</td><td data-k="b-kouku">原因 平成24年11月1日売買<br>所有者 （見本のため省略）</td></tr>
+    </table>
+    <figcaption>＊下線のあるものは抹消事項（今は使われていない昔の記録）であることを示す。「120：00」は120.00㎡のこと。地名・番号・日付はすべて架空で、数字の書き方は実際の証明書と少し違うことがあります。</figcaption>
+  </figure>
+</template>
+</body>
+</html>

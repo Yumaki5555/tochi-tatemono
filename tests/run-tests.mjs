@@ -1,0 +1,218 @@
+// 第1版のテスト（設計メモ第11節）。使い方：node tests/run-tests.mjs
+// tests/private/real-cases.json があれば、本物の登記簿から作った答えでも確かめる（公開しないフォルダ）。
+import { readFileSync, existsSync } from 'node:fs';
+import { evaluate, buildSequence, activeState, parseDate, makeScripts, toCSV, lawRef } from '../js/rules.js';
+import { serialize, parseImport } from '../js/storage.js';
+
+const root = new URL('../', import.meta.url);
+const J = p => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
+const data = { questions: J('data/questions.json'), rules: J('data/rules.json'), laws: J('data/laws.json'), departments: J('data/departments.json'), documents: J('data/documents.json') };
+
+let pass = 0, fail = 0;
+const ok = (cond, name) => { if (cond) pass++; else { fail++; console.log('NG', name); } };
+const clone = x => JSON.parse(JSON.stringify(x));
+
+// ---- ふつうの答え（ここから少しずつ変えてテストする） ----
+const base = () => ({
+  answers: { P01: { v: 'both' }, P02: { addr: 'みどり市さくら町一丁目2番3号' }, B09: { v: 'no' }, T01: { v: 'shigaika' },
+    U01: { v: 'yes', src: '施設のサイトの案内', srcDate: '2024年5月1日' }, U02: { v: 'date', date: '令和3年' }, D01: { v: 'notyet' } },
+  lands: [{ L00: { label: '敷地', chiban: '123番4' }, L01: { v: 'takuchi' }, L02: { v: 'none' }, L03: { v: 'no' }, L04: { area: '300' }, L05: { v: 'unk' }, L06: { v: 'no' } }],
+  bldgs: [{ B00: { label: '本館', kaoku: '123番4' }, B02: { v: 'kyotaku' }, B03: { v: 'none' }, B04: { v: 'same', floors: '2' }, B05: { v: 'val', areas: ['90', '90'] },
+    B06: { v: 'date', date: '平成5年' }, B07: { v: 'no' }, B08: { v: 'no' }, B10: { v: 'unk' }, B11: { v: 'same' }, BX: { v: 'no' } }]
+});
+const merge = (s, f) => { const x = clone(s); f(x); return x; };
+const topicOf = (r, id) => r.depts.flatMap(d => d.topics).find(t => t.id === id);
+const pts = (r, id) => (topicOf(r, id)?.points || []).join('\n');
+const all = r => JSON.stringify(r) + JSON.stringify(makeScripts(r));
+
+// ---- どの結果にも当てはまる決まり ----
+function common(r, name, st) {
+  const text = all(r);
+  ok(!/違法|合法|危険|違反/.test(text), `${name}：使わない言葉が出ていない`);
+  ok(!/undefined|NaN|null|\{[A-Za-z]/.test(text.replace(/"(verified|url|basis)":null/g, '')), `${name}：うめこみ残りがない`);
+  const topics = r.depts.flatMap(d => d.topics);
+  ok(topics.length === new Set(topics.map(t => t.id)).size, `${name}：同じ質問（話題）が重ならない`);
+  ok(r.depts.length === new Set(r.depts.map(d => d.id)).size, `${name}：同じ課が重ならない`);
+  for (const t of topics) {
+    ok(t.laws.length > 0 && t.laws.every(l => l.verified), `${name}：${t.title} に照合済みの根拠がある`);
+    ok(t.points.length === new Set(t.points).size, `${name}：${t.title} の中で同じ点が重ならない`);
+  }
+  ok(!!topicOf(r, 'shobo'), `${name}：消防の基本の確認事項が出る`);
+  ok(r.counts.asks === topics.length && r.counts.depts === r.depts.length && r.counts.docs === r.docs.length, `${name}：件数が中身と合う`);
+  ok(r.docs.every(d => d.where && d.how), `${name}：資料に「どこで・どうやって」がある`);
+  const csv = toCSV(r, st, data);
+  ok(csv.split('\r\n').length > 3, `${name}：CSVを書き出せる`);
+}
+const run = (name, st, checks) => { const r = evaluate(st, data); common(r, name, st); checks(r); return r; };
+
+// ---- データのつながりの確認 ----
+const Q = Object.fromEntries(data.questions.questions.map(q => [q.id, q]));
+const walk = (c, f) => { if (!c || typeof c !== 'object') return; if (c.q) f(c); for (const k of ['all', 'any', 'none']) (c[k] || []).forEach(x => walk(x, f)); };
+for (const rule of data.rules.rules) {
+  walk(rule.when, c => {
+    const q = Q[c.q];
+    ok(!!q, `決まり ${rule.id}：質問 ${c.q} がある`);
+    if (!q) return;
+    const vals = c.f ? (q.fields.find(f => f.k === c.f)?.options || []).map(o => o.v) : [...(q.options || []).map(o => o.v), 'unk', 'date', 'val'];
+    ok(c.in.every(v => vals.includes(v)), `決まり ${rule.id}：${c.q} の選択肢 ${c.in} がある`);
+  });
+  for (const p of [...(rule.points || []), ...(rule.facts || []), ...(rule.notes || [])]) ok(!!data.rules.topics[p.topic], `決まり ${rule.id}：話題 ${p.topic} がある`);
+  for (const d of rule.docs || []) ok(!!data.documents.docs[d], `決まり ${rule.id}：資料 ${d} がある`);
+  for (const l of (rule.points || []).flatMap(p => p.laws || [])) ok(lawRef(l, data)?.verified, `決まり ${rule.id}：根拠 ${l} が照合済み`);
+}
+for (const [id, t] of Object.entries(data.rules.topics)) {
+  ok(!!data.departments.depts[t.dept], `話題 ${id}：課がある`);
+  ok(t.laws.every(l => lawRef(l, data)?.verified), `話題 ${id}：根拠がすべて照合済み`);
+}
+for (const q of data.questions.questions) walk(q.show, c => ok(!!Q[c.q], `質問 ${q.id}：条件の質問 ${c.q} がある`));
+ok(data.questions.questions.length >= 20 && data.questions.questions.length <= 32, `質問の数がおよそ25問（${data.questions.questions.length}）`);
+ok(data.questions.questions.every(q => !/違法|合法|危険|違反/.test(JSON.stringify(q))), '質問に使わない言葉がない');
+const html = existsSync(new URL('index.html', root)) ? readFileSync(new URL('index.html', root), 'utf8') : (console.log('（index.html がまだありません）'), '');
+for (const q of data.questions.questions) for (const k of q.sample?.keys || []) ok(html.includes(`data-k="${k}"`), `見本の登記簿に欄 ${k} がある（${q.id}）`);
+
+// ---- 日付 ----
+ok(parseDate('昭和45年')?.iso === '1970', '日付：昭和45年');
+ok(parseDate('平成元年1月8日')?.iso === '1989-01-08', '日付：平成元年');
+ok(parseDate('R2.3.1')?.iso === '2020-03-01', '日付：R2.3.1');
+ok(parseDate('２０１９年６月２５日')?.iso === '2019-06-25', '日付：全角の西暦');
+ok(parseDate('令和元年5月')?.iso === '2019-05', '日付：令和元年5月');
+ok(parseDate('2019/6/25')?.iso === '2019-06-25', '日付：スラッシュ');
+ok(parseDate('きのう') === null && parseDate('2019年13月') === null, '日付：読めないものは読まない');
+
+// ---- 設計メモ第11節のテスト ----
+run('畑→宅地', merge(base(), s => { s.lands[0].L02 = { v: 'nouchi', date: '平成10年4月1日' }; }), r => {
+  ok(/昔の地目が「田・畑」で、平成10年4月1日（1998年）に地目が変わった/.test(pts(r, 'nochi')), '畑→宅地：農業委員会に農地転用の記録を聞く');
+  ok(topicOf(r, 'nochi').laws.some(l => l.label === '農地法 第4条') && topicOf(r, 'nochi').laws.some(l => l.label === '農地法 第5条'), '畑→宅地：農地法4条・5条が根拠');
+  ok(r.timeline.some(t => /地目が「田・畑」から「宅地」に変わる/.test(t.text)), '畑→宅地：時系列に出る');
+});
+run('今も畑で建物あり', merge(base(), s => { s.lands[0].L01 = { v: 'nouchi' }; }), r => {
+  ok(/今の地目が「田・畑」です/.test(pts(r, 'nochi')), '今も畑：農地転用の記録を聞く');
+  ok(topicOf(r, 'nochi').notes.some(n => /別の決まり/.test(n)), '今も畑：地目と農地は別と書く');
+});
+run('山林', merge(base(), s => { s.lands[0].L01 = { v: 'sanrin' }; }), r => {
+  ok(/山林/.test(pts(r, 'shinrin')) && topicOf(r, 'shinrin').laws.length === 2, '山林：森林の担当に聞く（森林法2つ）');
+});
+run('昔は山林', merge(base(), s => { s.lands[0].L02 = { v: 'sanrin', date: '昭和60年' }; }), r => {
+  ok(/昔の地目が「山林」/.test(pts(r, 'shinrin')), '昔は山林：森林の担当に聞く');
+});
+run('市街化調整区域内の新築', merge(base(), s => { s.answers.T01 = { v: 'chosei' }; s.answers.T02 = { v: 'date', date: '昭和45年8月25日' }; s.bldgs[0].B06 = { v: 'date', date: '平成20年' }; s.answers.D02 = { v: 'notyet' }; }), r => {
+  ok(/より後なので、建てたときの開発許可・建築の許可/.test(pts(r, 'kaihatsu')), '調整区域の新築：許可の記録を聞く');
+  ok(/編入/.test(pts(r, 'toshi_kuiki')), '調整区域：区域に入った日（途中編入）を確かめる');
+  ok(/第43条の許可の記録/.test(topicOf(r, 'kaihatsu').close), '調整区域：第43条の記録は別に聞く');
+  ok(r.docs.some(d => d.id === 'kaihatsu_toroku'), '調整区域：開発登録簿を見る');
+});
+run('線引き前の居宅をあとから礼拝に使用', merge(base(), s => { s.answers.T01 = { v: 'chosei' }; s.answers.T02 = { v: 'date', date: '昭和45年' }; s.bldgs[0].B06 = { v: 'date', date: '昭和40年' }; }), r => {
+  ok(/より前からある建物を、あとから礼拝に使う場合の第43条の扱い/.test(pts(r, 'kaihatsu')), '線引き前：第43条の扱いを聞く');
+  ok(!/より後なので/.test(pts(r, 'kaihatsu')), '線引き前：「後に新築」は出ない');
+  ok(/日付の前後だけでは決まりません/.test(topicOf(r, 'kaihatsu').notes.join()), '線引き前：日付だけで判断しないと書く');
+});
+const area = a => merge(base(), s => { s.bldgs[0].B05 = { v: 'val', areas: a }; });
+run('居宅→礼拝 180㎡', area(['100', '80']), r => {
+  ok(/180㎡です。用途の変更の確認申請が要らない規模であっても/.test(pts(r, 'kenchiku_youto')) && !/200㎡を超えるなら/.test(pts(r, 'kenchiku_youto')), '180㎡：要らなくても基準に合うか聞く');
+});
+run('居宅→礼拝 200㎡ちょうど', area(['120', '80']), r => {
+  ok(/200㎡です。用途の変更の確認申請が要らない規模であっても/.test(pts(r, 'kenchiku_youto')) && !/200㎡を超えるなら/.test(pts(r, 'kenchiku_youto')), '200㎡ちょうど：「超え」にしない');
+});
+run('居宅→礼拝 250㎡', area(['150', '100']), r => {
+  ok(/250㎡です。礼拝に使う部分の床面積が200㎡を超えるなら/.test(pts(r, 'kenchiku_youto')), '250㎡：確認申請が必要だったか聞く');
+  ok(topicOf(r, 'kenchiku_youto').laws.some(l => l.label === '建築基準法 第87条'), '250㎡：建築基準法87条が根拠');
+});
+run('居宅→礼拝 180㎡・調整区域', merge(area(['100', '80']), s => { s.answers.T01 = { v: 'chosei' }; s.answers.T02 = { v: 'unk' }; }), r => {
+  ok(/都市計画法の許可が別に要る/.test(topicOf(r, 'kenchiku_youto').notes.join()), '200㎡以下・調整区域：都市計画法の許可は別と書く');
+});
+const old = (date, a) => merge(base(), s => { s.answers.U02 = date ? { v: 'date', date } : { v: 'unk' }; s.bldgs[0].B05 = { v: 'val', areas: a }; });
+run('2019年より前に150㎡で用途変更', old('平成30年', ['150']), r => {
+  ok(/時期は平成30年（2018年）です。2019年6月25日より前から使っているなら、当時は、用途の変更で確認申請が必要になる規模が「100㎡を超えるもの」/.test(pts(r, 'kenchiku_youto')), '2019年前150㎡：当時の基準を聞く');
+  ok(topicOf(r, 'kenchiku_youto').laws.some(l => l.id === 'mlit_h30'), '2019年前150㎡：国土交通省の案内が根拠');
+});
+run('2019年より後に150㎡', old('令和2年', ['150']), r => ok(!/100㎡を超えるもの/.test(pts(r, 'kenchiku_youto')), '2019年後：当時の基準は聞かない'));
+run('2019年（年だけ）に150㎡', old('2019年', ['150']), r => ok(/100㎡を超えるもの/.test(pts(r, 'kenchiku_youto')), '2019年だけ：前後が決まらないので聞く'));
+run('使い始めがわからない150㎡', old(null, ['150']), r => ok(/100㎡を超えるもの/.test(pts(r, 'kenchiku_youto')), '時期不明：当時の基準も聞く'));
+run('2019年より前に90㎡', old('平成30年', ['90']), r => ok(!/100㎡を超えるもの/.test(pts(r, 'kenchiku_youto')), '100㎡以下：当時の基準は聞かない'));
+run('登記上は礼拝堂', merge(base(), s => { s.bldgs[0].B02 = { v: 'shukyo', text: '礼拝堂' }; }), r => {
+  ok(/登記の種類は「礼拝堂」です。登記の種類は建築の手続きとは別の分類/.test(pts(r, 'kenchiku_kiroku')), '礼拝堂：記録で確かめる');
+  ok(!topicOf(r, 'kenchiku_youto'), '礼拝堂：用途変更の話題にはしない');
+  ok(!r.done.some(d => /建築|手続き/.test(d)), '礼拝堂：「手続き済み」にしない');
+});
+run('登記は平家・見た目は2階建て', merge(base(), s => { s.bldgs[0].B04 = { v: 'diff', floors: '1' }; s.bldgs[0].B05 = { v: 'val', areas: ['80'] }; }), r => {
+  ok(/登記では「平家（1階）」ですが/.test(pts(r, 'kenchiku_zochiku')), '平家・2階：建築の記録を聞く');
+  ok(/変更の登記が出ているか/.test(pts(r, 'moj_tatemono')), '平家・2階：法務局に変更の登記を聞く');
+  ok(r.docs.some(d => d.id === 'zumen'), '平家・2階：建物図面を見る');
+});
+run('別棟の登記が見つからない', merge(base(), s => { s.answers.B09 = { v: 'yes' }; }), r => {
+  ok(/別の家屋番号や附属建物として登記されていないか/.test(pts(r, 'moj_tatemono')), '別棟：法務局に聞く');
+  ok(topicOf(r, 'kenchiku_zochiku').laws.some(l => l.id === 'mlit_container'), '別棟：コンテナの通知が根拠');
+});
+run('建物の登記が見つからない（土地だけ）', merge(base(), s => { s.answers.P01 = { v: 'land' }; s.answers.B01 = { v: 'nf' }; }), r => {
+  ok(/登記が見つからないことと、登記されていないこと、建築の手続きがされていないことは、それぞれ別/.test(topicOf(r, 'moj_tatemono').notes.join()), '登記なし：別のことと書く');
+  ok(!r.depts.some(d => d.topics.some(t => /建物1/.test(t.points.join()))), '登記なし：建物ごとの質問は出ない');
+});
+run('土地と建物の持ち主が違う', merge(base(), s => { s.bldgs[0].B11 = { v: 'diff' }; }), r => {
+  ok(r.memo.some(m => /持ち主の名前がちがいます/.test(m)), '持ち主違い：記録に残す');
+  ok(!r.depts.some(d => d.topics.some(t => /持ち主/.test(t.points.join()))), '持ち主違い：聞くことにはしない');
+});
+run('役所に記録がない', merge(base(), s => { s.answers.T01 = { v: 'chosei' }; s.answers.T02 = { v: 'date', date: '昭和45年' }; s.answers.D01 = { v: 'norec' }; s.answers.D02 = { v: 'norec' }; }), r => {
+  ok(/記録がない理由/.test(pts(r, 'kenchiku_kiroku')), '記録なし：建築の記録がない理由を聞く');
+  ok(/第43条の建築の許可の記録が別にあるか/.test(pts(r, 'kaihatsu')), '記録なし：第43条の記録を別に聞く');
+  ok(!/開発登録簿に、この土地の開発許可の記録があるか/.test(pts(r, 'kaihatsu')), '記録なし：見た後は「記録があるか」を重ねない');
+});
+run('記録を見た', merge(base(), s => { s.answers.T01 = { v: 'chosei' }; s.answers.T02 = { v: 'date', date: '昭和45年' }; s.answers.D01 = { v: 'rec', yoto: '一戸建ての住宅', date: '平成4年', kensa: 'unk' }; s.answers.D02 = { v: 'rec', yoto: '専用住宅', date: '平成4年' }; }), r => {
+  ok(r.counts.done >= 3, '記録を見た：確かめ済みが数えられる');
+  ok(/完了検査を受けたか/.test(pts(r, 'kenchiku_kiroku')), '記録を見た：検査済証がわからなければ聞く');
+  ok(/予定していた建物の用途」に入るか/.test(pts(r, 'kaihatsu')), '記録を見た：予定建築物の用途との関係を聞く');
+});
+
+const unkAll = { answers: { P01: { v: 'both' }, B09: { v: 'unk' }, T01: { v: 'unk' }, U01: { v: 'unk' }, D01: { v: 'notyet' } },
+  lands: [{ L01: { v: 'unk' }, L02: { v: 'unk' }, L03: { v: 'unk' }, L05: { v: 'unk' }, L06: { v: 'unk' } }],
+  bldgs: [{ B02: { v: 'unk' }, B03: { v: 'unk' }, B04: { v: 'unk', floors: 'unk' }, B05: { v: 'unk' }, B06: { v: 'unk' }, B07: { v: 'unk' }, B08: { v: 'unk' }, B10: { v: 'unk' }, B11: { v: 'unk' }, BX: { v: 'no' } }] };
+run('全部「わからない」', unkAll, r => {
+  ok(topicOf(r, 'moj_yomikata')?.points.length >= 8, '全部わからない：登記簿の読み方を法務局に聞く');
+  ok(!!topicOf(r, 'toshi_kuiki') && /どう把握しているか/.test(pts(r, 'kenchiku_kiroku')), '全部わからない：区域と使われ方を聞く');
+  ok(/所在地：未確認/.test(all(r)) && /未確認/.test(pts(r, 'kenchiku_kiroku')), '全部わからない：入力していないことは「未確認」');
+});
+run('全部「問題なし」', merge(base(), s => { s.answers.U01 = { v: 'no' }; }), r => {
+  ok(r.depts.map(d => d.id).join() === 'kenchiku,shobo', '問題なし：建築の記録と消防だけ聞く');
+  ok(!/問題なし|問題ありません|適合しています/.test(all(r)), '問題なし：問題なしとは書かない');
+});
+const multi = merge(base(), s => {
+  s.lands[0].L06 = { v: 'more' };
+  s.lands[1] = { L00: { label: '駐車場', chiban: '125番' }, L01: { v: 'nouchi' }, L02: { v: 'none' }, L03: { v: 'no' }, L05: { v: 'unk' }, L06: { v: 'no' } };
+  s.bldgs[0].BX = { v: 'more' };
+  s.bldgs[1] = { B00: { label: '別棟' }, B02: { v: 'soko' }, B03: { v: 'none' }, B04: { v: 'same', floors: '1' }, B05: { v: 'val', areas: ['30'] }, B06: { v: 'date', date: '令和元年' }, B07: { v: 'no' }, B08: { v: 'no' }, B10: { v: 'unk' }, B11: { v: 'same' }, BX: { v: 'no' } };
+});
+run('土地・建物を複数登録', multi, r => {
+  const seq = buildSequence(multi, data).map(s => s.key);
+  ok(seq.includes('L01#1') && seq.includes('B02#1') && !seq.includes('L01#2'), '複数：2つ目の土地・建物の質問が出る');
+  ok(/土地2（駐車場・地番125番）/.test(pts(r, 'nochi')), '複数：2つ目の土地（駐車場）の結果が出る');
+  ok(/建物1（本館/.test(pts(r, 'kenchiku_kiroku')) && /建物2（別棟）/.test(pts(r, 'kenchiku_kiroku')), '複数：建物ごとの点が1つの話題にまとまる');
+  ok(r.sheets.lands.length === 2 && r.sheets.bldgs.length === 2 && r.sheets.check.length === 4, '複数：印刷用の表が土地・建物ごとに出る');
+});
+run('途中で答えを変える', merge(multi, s => { s.lands[0].L06 = { v: 'no' }; s.answers.U01 = { v: 'no' }; }), r => {
+  ok(!topicOf(r, 'nochi'), '変更：いらなくなった土地2の結果が消える');
+  ok(!topicOf(r, 'kenchiku_youto') && !r.timeline.some(t => /礼拝に使い始める/.test(t.text)), '変更：使われ方を変えると用途変更の結果と時系列が消える');
+  ok(!activeState(merge(multi, s => { s.lands[0].L06 = { v: 'no' }; }), data).lands[1], '変更：土地2の答えは判定に使わない');
+});
+run('まだ登記簿がない', { answers: { P01: { v: 'none' }, T01: { v: 'unk' }, U01: { v: 'unk' } }, lands: [], bldgs: [] }, r => {
+  ok(/地番を調べる方法/.test(pts(r, 'moj_chiban')) && r.docs.some(d => d.id === 'chiban'), 'まだない：地番の調べ方と登記簿の取り方');
+  ok(!buildSequence({ answers: { P01: { v: 'none' } } }, data).some(s => s.kind), 'まだない：土地・建物の質問は出ない');
+});
+{
+  const st = merge(multi, s => { s.pos = 'B02#1'; });
+  const back = parseImport(serialize(st));
+  ok(JSON.stringify(evaluate(back, data)) === JSON.stringify(evaluate(st, data)) && back.pos === 'B02#1', '保存して再開：同じ結果と同じ場所に戻る');
+  let err = ''; try { parseImport('{"app":"other"}'); } catch (e) { err = e.message; }
+  ok(/この確認帖で保存したファイルではありません/.test(err), '保存：ほかのファイルは読まない');
+}
+
+// ---- 本物の登記簿（手元だけ） ----
+const priv = new URL('tests/private/real-cases.json', root);
+if (existsSync(priv)) {
+  for (const c of JSON.parse(readFileSync(priv, 'utf8'))) run(`本物：${c.name}`, c.state, r => {
+    for (const t of c.expect.topics || []) ok(!!topicOf(r, t), `本物：${c.name}：${t} が出る`);
+    for (const t of c.expect.noTopics || []) ok(!topicOf(r, t), `本物：${c.name}：${t} は出ない`);
+    for (const [t, re] of Object.entries(c.expect.match || {})) ok(new RegExp(re).test(pts(r, t)), `本物：${c.name}：${t} に「${re}」`);
+  });
+} else console.log('（本物の登記簿のテストは tests/private/real-cases.json がないので飛ばしました）');
+
+console.log(`通ったもの ${pass} 件／通らなかったもの ${fail} 件`);
+process.exit(fail ? 1 : 0);

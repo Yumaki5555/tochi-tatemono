@@ -1,0 +1,159 @@
+{
+  "sections": { "P": "準備", "L": "土地", "B": "建物", "T": "区域", "U": "使われ方", "D": "役所の記録" },
+  "questions": [
+    { "id": "P01", "sec": "P", "type": "choice", "text": "手元にある登記簿（登記事項証明書）はどれですか？",
+      "help": "法務局で取った登記事項証明書や、登記情報提供サービス（インターネット）で見た内容のことです。",
+      "options": [ { "v": "both", "label": "土地も建物もある" }, { "v": "land", "label": "土地だけある" }, { "v": "bldg", "label": "建物だけある" }, { "v": "none", "label": "まだない" } ] },
+
+    { "id": "P02", "sec": "P", "type": "fields", "text": "施設の所在地を書いておきますか？（書かなくても進めます）",
+      "help": "問い合わせ文に使います。持ち主の名前や住所は書かないでください。",
+      "fields": [ { "k": "addr", "label": "所在地（例：みどり市さくら町一丁目2番3号）", "type": "text" } ] },
+
+    { "id": "L00", "sec": "L", "each": "land", "type": "fields", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "どの土地ですか？（書かなくても進めます）", "sample": { "doc": "land", "keys": ["l-shozai", "l-chiban"] },
+      "help": "呼び名は「建物の敷地」「となりの駐車場」など、自分でわかる名前で。地番は表題部の「①地番」の欄です。",
+      "fields": [ { "k": "label", "label": "呼び名", "type": "text" }, { "k": "chiban", "label": "地番（例：123番4）", "type": "text" } ] },
+
+    { "id": "L01", "sec": "L", "each": "land", "type": "choice", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "土地の今の「地目」は何ですか？", "sample": { "doc": "land", "keys": ["l-chimoku"] },
+      "help": "表題部の「②地目」の欄です。下線が引かれていない、いちばん新しい地目を見ます。",
+      "options": [ { "v": "takuchi", "label": "宅地", "short": "宅地" }, { "v": "nouchi", "label": "田・畑", "short": "田・畑" }, { "v": "sanrin", "label": "山林", "short": "山林" }, { "v": "other", "label": "ほか（雑種地・原野など）", "short": "ほかの地目" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "L02", "sec": "L", "each": "land", "type": "choice", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "下線で消された「昔の地目」はありますか？", "sample": { "doc": "land", "keys": ["l-old", "l-genin"] },
+      "help": "下線が引かれた文字は、今は使われていない昔の記録です。「原因及びその日付」の欄に「○年○月○日地目変更」などと書かれています。いくつもあるときは、田・畑 → 山林 の順に選んでください。",
+      "options": [ { "v": "none", "label": "ない", "short": "なし" }, { "v": "nouchi", "label": "田・畑だった", "short": "田・畑" }, { "v": "sanrin", "label": "山林だった", "short": "山林" }, { "v": "other", "label": "ほかの地目だった", "short": "ほかの地目" }, { "v": "unk", "label": "わからない" } ],
+      "fieldsWhen": ["nouchi", "sanrin", "other"],
+      "fields": [ { "k": "date", "label": "地目が変わった日（原因の日付。年だけでも可）", "type": "date" } ] },
+
+    { "id": "L03", "sec": "L", "each": "land", "type": "choice", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "分筆（土地を分けること）や合筆（土地をまとめること）の記載はありますか？", "sample": { "doc": "land", "keys": ["l-genin"] },
+      "help": "「原因及びその日付」の欄に「○番から分筆」「○番を合筆」などと書かれています。",
+      "options": [ { "v": "yes", "label": "ある" }, { "v": "no", "label": "ない" }, { "v": "unk", "label": "わからない" } ],
+      "fieldsWhen": ["yes"],
+      "fields": [ { "k": "date", "label": "その日付（年だけでも可）", "type": "date" } ] },
+
+    { "id": "L04", "sec": "L", "each": "land", "type": "fields", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "地積（土地の面積）を書いておきますか？（書かなくても進めます）", "sample": { "doc": "land", "keys": ["l-chiseki"] },
+      "help": "表題部の「③地積」の欄です。",
+      "fields": [ { "k": "area", "label": "地積（㎡）", "type": "number" } ] },
+
+    { "id": "L05", "sec": "L", "each": "land", "type": "date", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "今の持ち主が、この土地の持ち主になった日はいつですか？", "sample": { "doc": "land", "keys": ["l-kouku"] },
+      "help": "権利部（甲区）の、いちばん下の所有権の登記の「原因」の日付（例：令和2年3月1日売買）です。持ち主の名前は書きません。",
+      "fields": [ { "k": "date", "label": "日付（年だけでも可）", "type": "date" } ] },
+
+    { "id": "L06", "sec": "L", "each": "land", "type": "choice", "show": { "q": "P01", "in": ["both", "land"] },
+      "text": "駐車場など、施設がほかにも使っている土地はありますか？",
+      "help": "「ある（その土地の登記簿もある）」を選ぶと、次の土地を入力できます。",
+      "options": [ { "v": "more", "label": "ある（その土地の登記簿もある）" }, { "v": "nodoc", "label": "ありそうだが、登記簿はまだない" }, { "v": "no", "label": "ない" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "B01", "sec": "B", "type": "choice", "show": { "q": "P01", "in": ["land"] },
+      "text": "建物の登記は見つかりましたか？",
+      "help": "法務局で地番から探してもらえます。見つからないことは、登記されていないこととも、建築の手続きがされていないこととも別のことです。",
+      "options": [ { "v": "nf", "label": "建物はあるが、登記が見つからない" }, { "v": "nobldg", "label": "建物はない（空き地・工事の前など）" }, { "v": "notyet", "label": "まだ探していない" } ] },
+
+    { "id": "B00", "sec": "B", "each": "bldg", "type": "fields", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "どの建物ですか？（書かなくても進めます）", "sample": { "doc": "bldg", "keys": ["b-shozai", "b-kaoku"] },
+      "help": "呼び名は「道路側の本館」「奥の別棟」など。家屋番号は表題部の「家屋番号」の欄です。",
+      "fields": [ { "k": "label", "label": "呼び名", "type": "text" }, { "k": "kaoku", "label": "家屋番号（例：123番4）", "type": "text" } ] },
+
+    { "id": "B02", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "建物の今の「種類」は何ですか？", "sample": { "doc": "bldg", "keys": ["b-shurui"] },
+      "help": "表題部の「①種類」の欄です。2つ以上書いてあるときは主なものを選び、書いてあるとおりを下の欄に書きます。",
+      "options": [ { "v": "kyotaku", "label": "居宅（住宅）", "short": "居宅" }, { "v": "kyodo", "label": "共同住宅・寄宿舎", "short": "共同住宅・寄宿舎" }, { "v": "jimusho", "label": "事務所・店舗", "short": "事務所・店舗" }, { "v": "soko", "label": "倉庫・車庫・工場", "short": "倉庫・車庫・工場" }, { "v": "shukai", "label": "集会所", "short": "集会所" }, { "v": "shukyo", "label": "礼拝堂・寺院・教会など", "short": "礼拝堂など" }, { "v": "other", "label": "ほかの種類", "short": "ほかの種類" }, { "v": "unk", "label": "わからない" } ],
+      "fieldsWhen": ["kyotaku", "kyodo", "jimusho", "soko", "shukai", "shukyo", "other"],
+      "fields": [ { "k": "text", "label": "書いてあるとおりに（任意）", "type": "text" } ] },
+
+    { "id": "B03", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "下線で消された「昔の種類」はありますか？", "sample": { "doc": "bldg", "keys": ["b-old", "b-genin"] },
+      "help": "「①種類」の欄に下線の引かれた昔の種類があり、「原因及びその日付」に「○年○月○日種類変更」などと書かれています。",
+      "options": [ { "v": "none", "label": "ない", "short": "なし" }, { "v": "kyotaku", "label": "昔は居宅（住宅）だった", "short": "居宅" }, { "v": "other", "label": "昔はほかの種類だった", "short": "ほかの種類" }, { "v": "unk", "label": "わからない" } ],
+      "fieldsWhen": ["kyotaku", "other"],
+      "fields": [ { "k": "text", "label": "昔の種類（書いてあるとおりに・任意）", "type": "text" }, { "k": "date", "label": "種類が変わった日（年だけでも可）", "type": "date" } ] },
+
+    { "id": "B04", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "登記の階数と、道路や航空写真で見た階数は同じですか？", "sample": { "doc": "bldg", "keys": ["b-kozo"] },
+      "help": "「②構造」の欄に「木造かわらぶき2階建」「平家建」などとあります。敷地には入らず、道路や地図の航空写真から見える範囲で答えます。",
+      "fieldsFirst": true,
+      "fields": [ { "k": "floors", "label": "登記の階数", "type": "select", "options": [ { "v": "1", "label": "平家（1階）" }, { "v": "2", "label": "2階建" }, { "v": "3", "label": "3階建" }, { "v": "4", "label": "4階建以上" }, { "v": "unk", "label": "わからない" } ] } ],
+      "options": [ { "v": "same", "label": "同じに見える" }, { "v": "diff", "label": "ちがって見える" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "B05", "sec": "B", "each": "bldg", "type": "areas", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "各階の床面積を書いてください（合計は自動で出ます）", "sample": { "doc": "bldg", "keys": ["b-yuka"] },
+      "help": "「③床面積」の欄です。附属建物の床面積は入れません。登記と建築では床面積の数え方が違うことがあります。" },
+
+    { "id": "B06", "sec": "B", "each": "bldg", "type": "date", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "新築の日付はいつですか？", "sample": { "doc": "bldg", "keys": ["b-genin"] },
+      "help": "「原因及びその日付」の欄の「○年○月○日新築」です。「年月日不詳新築」とあれば「わからない・書いていない」を選びます。",
+      "fields": [ { "k": "date", "label": "新築の日付（年だけでも可）", "type": "date" } ] },
+
+    { "id": "B07", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "増築・一部取壊し・構造の変更などの記載はありますか？", "sample": { "doc": "bldg", "keys": ["b-genin"] },
+      "help": "「原因及びその日付」の欄に「○年○月○日増築」などと書かれています。",
+      "options": [ { "v": "yes", "label": "ある" }, { "v": "no", "label": "ない" }, { "v": "unk", "label": "わからない" } ],
+      "fieldsWhen": ["yes"],
+      "fields": [ { "k": "kind", "label": "書いてあること", "type": "select", "options": [ { "v": "増築", "label": "増築" }, { "v": "一部取壊し", "label": "一部取壊し" }, { "v": "構造の変更など", "label": "構造の変更など" } ] }, { "k": "date", "label": "その日付（年だけでも可）", "type": "date" } ] },
+
+    { "id": "B08", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "「附属建物」の欄はありますか？", "sample": { "doc": "bldg", "keys": ["b-fuzoku"] },
+      "help": "物置・車庫など、主な建物といっしょに登記された別の建物です。",
+      "options": [ { "v": "yes", "label": "ある" }, { "v": "no", "label": "ない" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "B10", "sec": "B", "each": "bldg", "type": "date", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "今の持ち主が、この建物の持ち主になった日はいつですか？", "sample": { "doc": "bldg", "keys": ["b-kouku"] },
+      "help": "権利部（甲区）の、いちばん下の所有権の登記の「原因」の日付です。持ち主の名前は書きません。",
+      "fields": [ { "k": "date", "label": "日付（年だけでも可）", "type": "date" } ] },
+
+    { "id": "B11", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both"] },
+      "text": "土地と建物の持ち主は、同じ名前ですか？", "sample": { "doc": "bldg", "keys": ["b-kouku"] },
+      "help": "名前は入力しません。整理のための記録で、これだけで役所に聞くことにはなりません。",
+      "options": [ { "v": "same", "label": "同じ" }, { "v": "diff", "label": "ちがう" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "BX", "sec": "B", "each": "bldg", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "ほかにも、登記簿を取った建物（別棟など）はありますか？",
+      "help": "「ある」を選ぶと、次の建物を入力できます。",
+      "options": [ { "v": "more", "label": "ある" }, { "v": "no", "label": "ない" } ] },
+
+    { "id": "B09", "sec": "B", "type": "choice", "show": { "q": "P01", "in": ["both", "bldg"] },
+      "text": "登記簿で確かめた建物のほかに、道路や航空写真から見える別棟・プレハブ・コンテナはありますか？",
+      "help": "敷地には入らず、道路や地図の航空写真から見える範囲で答えます。写真をとるときは、人の顔や車のナンバーが写らないようにします。",
+      "options": [ { "v": "yes", "label": "ある" }, { "v": "no", "label": "ない" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "T01", "sec": "T", "type": "choice",
+      "text": "市町村の都市計画の地図で見ると、この場所はどの区域ですか？",
+      "help": "市町村のサイトの「都市計画図」「都市計画情報」の地図で、所在地の色を見ます。わからなければ「わからない」を選びます（都市計画の担当課に聞くことになります）。",
+      "options": [ { "v": "shigaika", "label": "市街化区域" }, { "v": "chosei", "label": "市街化調整区域" }, { "v": "hisen", "label": "線引きのない都市計画区域" }, { "v": "gai", "label": "都市計画区域の外" }, { "v": "unk", "label": "わからない" } ] },
+
+    { "id": "T02", "sec": "T", "type": "date", "show": { "q": "T01", "in": ["chosei"] },
+      "text": "市街化調整区域になった日（線引きの日）はわかりますか？",
+      "help": "都市計画図や市町村のサイトに「当初線引き 昭和45年」などと書かれていることがあります。あとから市街化調整区域に入った土地（途中編入）もあるので、わからなければ「わからない」を選びます（都市計画の担当課に聞くことになります）。",
+      "fields": [ { "k": "date", "label": "日付（年だけでも可）", "type": "date" } ] },
+
+    { "id": "U01", "sec": "U", "type": "choice",
+      "text": "公開されている案内（施設のサイト・SNS・地図アプリなど）で、礼拝に使われていると確かめられますか？",
+      "help": "うわさや人から聞いた話は使いません。確かめた資料の名前と日付を書きます。人を追ったり、顔や車のナンバーを撮ったりはしません。",
+      "options": [ { "v": "yes", "label": "確かめられる" }, { "v": "no", "label": "使われていないようだ" }, { "v": "unk", "label": "わからない" } ],
+      "fieldsWhen": ["yes"],
+      "fields": [ { "k": "src", "label": "資料の名前（例：施設のサイトの「礼拝の時間」のページ）", "type": "text", "required": true }, { "k": "srcDate", "label": "資料の日付、または見た日", "type": "date", "required": true } ] },
+
+    { "id": "U02", "sec": "U", "type": "date", "show": { "q": "U01", "in": ["yes"] },
+      "text": "礼拝に使い始めた時期はいつですか？",
+      "help": "公開の案内に「○年に開所」などとあれば書きます。年だけ・年月だけでもかまいません。",
+      "fields": [ { "k": "date", "label": "使い始めた時期", "type": "date" } ] },
+
+    { "id": "D01", "sec": "D", "type": "choice", "show": { "any": [ { "q": "P01", "in": ["both", "bldg"] }, { "q": "B01", "in": ["nf"] } ] },
+      "text": "建物1（主な建物）の建築計画概要書を見ましたか？",
+      "help": "建築計画概要書は、建築の担当課の窓口でだれでも見られる記録です。建築確認のときの主な用途や日付がわかります。",
+      "options": [ { "v": "rec", "label": "見た（記録があった）" }, { "v": "norec", "label": "見たが、記録がなかった" }, { "v": "notyet", "label": "まだ見ていない" } ],
+      "fieldsWhen": ["rec"],
+      "fields": [ { "k": "yoto", "label": "確認のときの主な用途（書いてあるとおりに）", "type": "text" }, { "k": "date", "label": "確認の日付", "type": "date" }, { "k": "kensa", "label": "検査済証（完了検査）の記録", "type": "select", "options": [ { "v": "ari", "label": "ある" }, { "v": "nashi", "label": "ない" }, { "v": "unk", "label": "わからない" } ] } ] },
+
+    { "id": "D02", "sec": "D", "type": "choice", "show": { "q": "T01", "in": ["chosei"] },
+      "text": "開発登録簿を見ましたか？",
+      "help": "開発登録簿は、開発許可の担当課の窓口でだれでも見られる記録です。許可の日付や、予定していた建物の用途がわかります。",
+      "options": [ { "v": "rec", "label": "見た（記録があった）" }, { "v": "norec", "label": "見たが、記録がなかった" }, { "v": "notyet", "label": "まだ見ていない" } ],
+      "fieldsWhen": ["rec"],
+      "fields": [ { "k": "yoto", "label": "予定していた建物の用途（書いてあるとおりに）", "type": "text" }, { "k": "date", "label": "許可の日付", "type": "date" } ] }
+  ]
+}
