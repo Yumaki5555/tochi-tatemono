@@ -478,11 +478,11 @@ async function onChange(e) {
 }
 
 // ---------- 結果の画面 ----------
-// 出典の最終確認日：data/laws.json の verified（tools/check-links.mjs が原文と照らし合わせた日）だけを出す。
-// 開いた日などで埋めない。記録がなければ「確認日未記録」
+// 出典との自動照合日：data/laws.json の verified（tools/check-links.mjs が原文と機械で照らし合わせた日）を出典ごとにそのまま出す。
+// 開いた日などで埋めない。記録がなければ「照合日未記録」
 const ymd = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : ''; };
 function lawList(laws) {
-  return `<ul class="laws">${laws.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>：${esc(l.about)}（${ymd(l.verified) ? '出典の最終確認日 ' + esc(ymd(l.verified)) : '確認日未記録'}）</li>`).join('')}</ul>`;
+  return `<ul class="laws">${laws.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>：${esc(l.about)}（${ymd(l.verified) ? '出典との自動照合日 ' + esc(ymd(l.verified)) : '照合日未記録'}）</li>`).join('')}</ul>`;
 }
 
 function showResult() {
@@ -501,7 +501,7 @@ function showResult() {
       <div><b>${r.counts.asks}</b><span>聞くこと（件）</span></div>
       <div><b>${r.counts.docs}</b><span>見る資料（件）</span></div>
       <div><b>${r.counts.depts}</b><span>聞く先（か所）</span></div>
-      <div><b>${r.counts.done}</b><span>確かめ済み（件）</span></div>
+      <div><b>${r.done.length}</b><span>確かめ済み（件）</span></div>
     </div>
     <div class="btns noprint">
       <button class="primary" data-act="print">印刷する（A4）</button>

@@ -300,7 +300,8 @@ export function evaluate(state, data) {
     for (const p of rule.facts || []) push(topic(p.topic).facts, fill(p.text, ctx));
     for (const p of rule.notes || []) push(topic(p.topic).notes, fill(p.text, ctx));
     (rule.docs || []).forEach(d => docs.add(d));
-    if (rule.done) push(done, fill(rule.done, ctx));
+    // 確かめ済み：[[ ]] の中がわからずに空になったものは載せない（件数は done の数そのもの）
+    if (rule.done) { const s = fill(rule.done, ctx); if (s) push(done, s); }
     if (rule.memo) push(memo, fill(rule.memo, ctx));
   };
   for (const rule of R.rules) {

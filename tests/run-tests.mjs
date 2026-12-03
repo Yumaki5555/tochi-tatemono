@@ -55,6 +55,27 @@ function common(r, name, st) {
   const A = activeState(st, data).answers;
   ok(!(r.first?.to === 'doc-toshizu' && A.T01 && A.T01.v !== 'unk') && !(r.first?.to === 'doc-gaiyosho' && ['rec', 'norec'].includes(A.D01?.v)) && !(r.first?.to === 'doc-kaihatsu_toroku' && ['rec', 'norec'].includes(A.D02?.v)), `${name}：確かめ済みの作業を勧めない`);
   ok(r.docs.every(d => d.where && d.how), `${name}：資料に「どこで・どうやって」がある`);
+  // 確かめ済み：件数は一覧の数そのもの。登記上の地目・種類は、わかっているときだけ1回載る
+  ok(r.counts.done === r.done.length && r.done.every(Boolean) && new Set(r.done).size === r.done.length, `${name}：確かめ済みの件数が一覧と合う`);
+  const act = activeState(st, data);
+  const KNOWN_B02 = ['kyotaku', 'kyodo', 'jimusho', 'soko', 'shukai', 'shukyo'];
+  act.bldgs.forEach((b, n) => {
+    const want = KNOWN_B02.includes(b.B02?.v) || (b.B02?.v === 'other' && !!String(b.B02.text || '').trim());
+    const got = r.done.filter(x => new RegExp(`^建物${n + 1}(（[^）]*）)?の登記上の種類：`).test(x)).length;
+    ok(got === (want ? 1 : 0), `${name}：建物${n + 1}の種類が、わかるときだけ確かめ済みに1回載る`);
+  });
+  act.lands.forEach((l, n) => {
+    const got = r.done.filter(x => new RegExp(`^土地${n + 1}(（[^）]*）)?の登記上の地目：`).test(x)).length;
+    ok(got === (['takuchi', 'nouchi', 'sanrin'].includes(l.L01?.v) ? 1 : 0), `${name}：土地${n + 1}の地目が、わかるときだけ確かめ済みに1回載る`);
+  });
+  // 建築の担当課：記録（確認時の用途を含む）と今の使い方は、建物ごとに1回だけ聞く。宛先が県のこともあるので「市」と呼ばない
+  const kpts = r.depts.filter(d => d.id === 'kenchiku').flatMap(d => d.topics.flatMap(t => t.points));
+  const keyOf = p => (p.match(/^建物(\d+)/) || [, 'x'])[1];
+  for (const [re, what] of [[/確認時の主な用途と、確認済証/, '記録と確認時の用途'], [/どう扱われるか|どの用途として扱うか|同じ用途として扱えるか/, '今の使い方の扱い'], [/把握/, '今の使い方の把握']]) {
+    const c = {}; kpts.filter(p => re.test(p)).forEach(p => { c[keyOf(p)] = (c[keyOf(p)] || 0) + 1; });
+    ok(Object.values(c).every(v => v === 1), `${name}：建築の担当課に「${what}」を建物ごとに1回だけ聞く`);
+  }
+  ok(!scripts.filter(s => s.dept === 'kenchiku').some(s => /市(では|として|の記録)/.test(s.phone + s.email + s.list)), `${name}：建築の担当課を「市」と呼ばない`);
   const csv = toCSV(r, st, data);
   ok(csv.split('\r\n').length > 3, `${name}：CSVを書き出せる`);
 }
@@ -145,7 +166,8 @@ run('2019年（年だけ）に150㎡', old('2019年', ['150']), r => ok(/100㎡�
 run('使い始めがわからない150㎡', old(null, ['150']), r => ok(/100㎡を超えるもの/.test(pts(r, 'kenchiku_youto')), '時期不明：当時の基準も聞く'));
 run('2019年より前に90㎡', old('平成30年', ['90']), r => ok(!/100㎡を超えるもの/.test(pts(r, 'kenchiku_youto')), '100㎡以下：当時の基準は聞かない'));
 run('登記上は礼拝堂', merge(base(), s => { s.bldgs[0].B02 = { v: 'shukyo', text: '礼拝堂' }; }), r => {
-  ok(/登記の種類は「礼拝堂」です。登記の種類は建築の手続きとは別の分類/.test(pts(r, 'kenchiku_kiroku')), '礼拝堂：記録で確かめる');
+  ok(/登記の種類は「礼拝堂」です。.*建築確認・完了検査の記録があるか/.test(pts(r, 'kenchiku_kiroku')) && /登記の種類は建築の手続きとは別の分類/.test(topicOf(r, 'kenchiku_kiroku').notes.join()), '礼拝堂：記録で確かめる');
+  ok(/礼拝に使う今の使い方は、建築上どう扱われるか/.test(pts(r, 'kenchiku_kiroku')) && !/主な用途は何/.test(all(r)), '礼拝堂：今の使い方の扱いを聞き、確認時の用途は記録の質問でだけ聞く');
   ok(!topicOf(r, 'kenchiku_youto'), '礼拝堂：用途変更の話題にはしない');
   ok(!r.done.some(d => /建築|手続き/.test(d)), '礼拝堂：「手続き済み」にしない');
 });
@@ -226,6 +248,14 @@ ok(lawRef('chiho_349_3_2', data).label === '地方税法 第349条の3の2' && l
   const r2 = one({ B02: { v: 'shukai' }, B06: { v: 'unk' } });
   ok(r2.docs.find(d => d.id === 'look')?.lines[0] === '建物1：種類は「集会所」です。新築年月日は登記簿の表題部で確認してください。', '例：種類だけ判明');
   ok(!/未確認/.test(pts(r2, 'kenchiku_kiroku')) && /登記の種類は「集会所」です。建築確認/.test(pts(r2, 'kenchiku_kiroku')), '例：種類だけ判明：聞くことには種類だけ書く');
+  // 2026-12-03 依頼：建物の登記簿だけ・集会所・新築日不明 → 確かめ済みに種類が1回、件数も1。わからないに直すと消えて1減る
+  ok(r2.done.filter(x => x === '建物1の登記上の種類：集会所').length === 1 && r2.counts.done === r2.done.length && !r2.done.some(x => /新築/.test(x)), '例：種類だけ判明：確かめ済みに種類が1回載り、新築日は数えない');
+  const r2u = one({ B02: { v: 'unk' }, B06: { v: 'unk' } });
+  ok(!r2u.done.some(x => /登記上の種類/.test(x)) && r2u.counts.done === r2.counts.done - 1, '例：種類をわからないに直すと、確かめ済みから消えて1件減る');
+  ok(!one({ B02: { v: 'other' }, B06: { v: 'unk' } }).done.some(x => /登記上の種類/.test(x)) && one({ B02: { v: 'other', text: '会館' }, B06: { v: 'unk' } }).done.includes('建物1の登記上の種類：会館'), '例：「ほかの種類」は書き写したときだけ確かめ済みに載せる');
+  const ph = s => makeScripts(s).find(x => x.dept === 'kenchiku').phone;
+  const r2q = evaluate({ answers: { P01: { v: 'bldg' }, T01: { v: 'shigaika' }, U01: { v: 'unk' }, D01: { v: 'notyet' }, B09: { v: 'no' } }, lands: [], bldgs: [{ B02: { v: 'shukai' }, B06: { v: 'unk' }, BX: { v: 'no' } }] }, data);
+  ok(ph(r2q).includes('1．この建物の建築確認と完了検査の記録はありますか？あれば、確認時の主な用途と、確認済証・検査済証の番号と日付を教えてください。\n2．この建物の現在の使い方を、そちらではどのように把握していますか？建築上はどう扱われますか？\n') && ph(r2q).includes('次の2点'), '例：集会所・使い方不明：電話の台本は記録と今の使い方を1回ずつ聞く');
   const r3 = evaluate({ answers: { P01: { v: 'none' }, T01: { v: 'chosei' }, T02: { v: 'unk' }, U01: { v: 'unk' } }, lands: [], bldgs: [] }, data);
   ok(r3.first?.text === 'まず、施設の住所を手元に用意し、管轄の法務局に地番の調べ方を聞きましょう。', '例：登記簿なし：まず法務局に地番の調べ方を聞く');
   ok(makeScripts(r3).find(s => s.dept === 'toshi').phone.includes('この土地が市街化調整区域に入ったのは、いつですか？'), '例：電話の台本に具体的な質問が入る');
