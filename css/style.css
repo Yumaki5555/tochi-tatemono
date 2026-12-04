@@ -87,6 +87,8 @@ button:focus-visible, .button:focus-within, a:focus-visible, input:focus-visible
 .parsed { font-weight: 400; font-size: .85rem; color: var(--sub); min-height: 1.2em; }
 .sum { margin: 6px 0; }
 .msg { color: var(--warn); font-weight: 700; min-height: 1.2em; margin: 6px 0; }
+.errmsg { color: #b3261e; font-weight: 700; margin: 6px 0; }
+.errmsg:empty { display: none; }
 .nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
 button[hidden] { display: none; }
 

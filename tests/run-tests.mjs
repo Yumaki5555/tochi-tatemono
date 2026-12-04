@@ -380,7 +380,7 @@ const statusCheck = (r, name) => {
 };
 const runM = (name, st, checks) => run(name, st, r => { statusCheck(r, name); checks(r); }, dataM);
 const baseM = () => ({ answers: { P01: { v: 'yes' }, P02: { addr: 'みどり市さくら町一丁目2番3号' }, K01: { v: 'yes', src: '予約サイトの施設のページ', srcDate: '2026年11月1日' },
-  K02: { v: 'minpaku', src: '予約サイトの施設のページ', num: 'M123456789' }, K04: { v: 'live' }, B02: { v: 'kyotaku' }, B03: { v: 'none' }, B05: { v: 'val', areas: ['80', '40'] },
+  K02: { v: 'minpaku', src: '予約サイトの施設のページ', srcDate: '2026年11月2日', num: 'M123456789' }, K04: { v: 'live' }, B02: { v: 'kyotaku' }, B03: { v: 'none' }, B05: { v: 'val', areas: ['80', '40'] },
   T01: { v: 'shigaika' }, T03: { v: 'ju1' } }, lands: [], bldgs: [] });
 const M = f => merge(baseM(), s => f(s.answers));
 const stOf = r => Object.fromEntries(r.status.map(x => [x.id, x.s]));
@@ -477,7 +477,7 @@ runM('民泊：切り替えの質問は旅館業だけ', M(a => { a.K03 = { v: '
 runM('民泊：工業専用地域', M(a => { a.T03 = { v: 'kos' }; }), r => {
   ok(/工業専用地域/.test(pts(r, 'minpaku')) && stOf(r).basho === 'chk', '民泊：工業専用地域：住宅を建てられない地域だと聞く');
 });
-runM('民泊：低層住居専用地域', M(a => { a.T03 = { v: 'tei' }; }), r => { ok(stOf(r).basho === 'ok' && !topicOf(r, 'kenchiku_youto'), '民泊：低層住居専用地域は食い違いなし'); });
+runM('民泊：低層住居専用地域', M(a => { a.T03 = { v: 'tei' }; }), r => { ok(stOf(r).basho === 'unk' && !topicOf(r, 'kenchiku_youto'), '民泊：低層住居専用地域は未確認（条例の期間の制限を民泊の担当に聞く。建築の担当には聞かない）'); });
 runM('旅館業：市街化調整区域', ryo(a => { a.T01 = { v: 'chosei' }; }), r => {
   ok(/第42条・第43条/.test(pts(r, 'kaihatsu')) && /開発登録簿/.test(pts(r, 'kaihatsu')) && r.docs.some(d => d.id === 'kaihatsu_toroku') && stOf(r).basho === 'chk', '旅館：調整区域：用途の変更の許可と開発登録簿');
   ok(!/3,000㎡/.test(all(r)), '旅館：調整区域：用途地域の答えは使わない');
@@ -518,6 +518,45 @@ runM('民泊：登記が旅館', M(a => { a.B02 = { v: 'ryokan' }; }), r => {
 runM('民泊：用途地域わからない', M(a => { a.T03 = { v: 'unk' }; }), r => {
   ok(/用途地域/.test(pts(r, 'toshi_kuiki')) && r.first.to === 'doc-toshizu_youto' && stOf(r).basho === 'unk', '用途地域不明：都市計画図で確かめる');
 });
+// 2026-12-04 の9か所の直し
+const stText = (r, id) => r.status.find(x => x.id === id).text;
+runM('直し：民泊新法＋宿泊専用', M(a => { a.K04 = { v: 'none' }; }), r => {
+  ok(stOf(r).kenchiku === 'chk' && /第21条/.test(stText(r, 'kenchiku')) && /前提が成り立ちません/.test(stText(r, 'kenchiku')) && /営業の届出の確かめ状況とあわせて/.test(stText(r, 'kenchiku')), '直し1：民泊新法で宿泊専用なら、建築は要確認');
+  ok(stOf(r).shobo === 'unk' && /^家主が住んでいない形なので/.test(stText(r, 'shobo')) && /2017年10月27日/.test(stText(r, 'shobo')), '直し4：家主が住んでいない形なら、消防の文を変える（未確認のまま）');
+});
+for (const v of ['zuiji', 'boshu']) runM(`直し：民泊新法＋${v}`, M(a => { a.K04 = { v }; }), r => {
+  ok(stOf(r).kenchiku === 'na' && /^家主が住んでいない形なので/.test(stText(r, 'shobo')), `直し4：${v} も家主が住んでいない形（建築は対象外のまま）`);
+});
+for (const v of ['live', 'unk']) runM(`直し：民泊新法＋${v}`, M(a => { a.K04 = { v }; }), r => {
+  ok(stOf(r).kenchiku === 'na' && /^宿泊施設としての消防の扱いは/.test(stText(r, 'shobo')), `直し4：${v} は消防の文を変えない`);
+});
+runM('直し：旅館業＋宿泊専用の消防', ryo(), r => {
+  ok(/^宿泊施設としての消防の扱いは/.test(stText(r, 'shobo')), '直し4：旅館業では消防の文を変えない');
+});
+for (const v of ['tei', 'chu']) runM(`直し：民泊新法＋${v}`, M(a => { a.T03 = { v }; }), r => {
+  ok(stOf(r).basho === 'unk' && /^住居専用地域は、条例で民泊を営める期間（平日など）を制限している自治体が多い地域です。民泊の担当に聞きます。$/.test(stText(r, 'basho')), `直し2：民泊新法で${v}なら、場所は未確認`);
+});
+runM('直し：民泊新法＋第一種住居地域', baseM(), r => { ok(stOf(r).basho === 'ok', '直し2：住居専用地域でなければ、場所はこれまでどおり'); });
+runM('直し：特区民泊＋商業地域', M(a => { a.K02 = { v: 'tokku', src: '市の特区民泊の一覧', srcDate: '2026年11月3日' }; a.T03 = { v: 'sho' }; }), r => {
+  ok(stOf(r).basho === 'unk' && stText(r, 'basho') === '用途地域：商業地域・準工業地域など。特区民泊を営める場所の決まり（条例など）を、担当に聞きます。', `直し3：特区民泊の場所に用途地域を入れる（${stText(r, 'basho')}）`);
+});
+runM('直し：特区民泊＋都市計画区域の外', M(a => { a.K02 = { v: 'tokku', src: '市の特区民泊の一覧', srcDate: '2026年11月3日' }; a.T01 = { v: 'gai' }; }), r => {
+  ok(stText(r, 'basho') === '特区民泊を営める場所の決まり（条例など）を、担当に聞きます。', '直し3：用途地域を聞いていなければ、用途地域は書かない');
+});
+runM('直し：営業のかたちの資料の日付', baseM(), r => {
+  ok(r.done.includes('営業のかたち：民泊新法の届出（予約サイトの施設のページ、2026年11月2日）、番号 M123456789'), '直し5：確かめ済みに資料の日付を出す');
+  ok(topicOf(r, 'minpaku').facts.includes('予約サイトの施設のページ（2026年11月2日）によると、民泊新法の届出で営業しているようです。'), '直し5：わかっていることに資料の日付を出す');
+  const csv = toCSV(r, baseM(), dataM);
+  ok(csv.includes('2026年11月2日）、番号 M123456789') && csv.includes('資料の日付、または見た日：2026年11月2日'), '直し5：CSVに資料の日付を出す');
+});
+runM('直し：前の版で保存した営業のかたち（日付なし）', M(a => { delete a.K02.srcDate; }), r => {
+  ok(r.done.includes('営業のかたち：民泊新法の届出（予約サイトの施設のページ）、番号 M123456789') && topicOf(r, 'minpaku').facts.includes('予約サイトの施設のページによると、民泊新法の届出で営業しているようです。'), '直し5：日付がない前のデータは、日付なしで出す');
+});
+{
+  const k02 = dataM.questions.questions.find(q => q.id === 'K02');
+  ok(k02.fields.map(f => f.k).join() === 'src,srcDate,num' && k02.fields[1].required && k02.fields[1].type === 'date' && k02.fields[1].label === '資料の日付、または見た日', '直し5：K02に資料の日付の欄（必須）');
+  ok(k02.help.endsWith('一覧は更新が遅れることがあります。一覧の更新日も見ておきます。'), '直し6：K02の説明文に一覧の更新日');
+}
 {
   // 答えを変えると、いらなくなった答え（用途地域・建築の記録）は結果に使わない
   const s1 = ryo(a => { a.D01 = { v: 'rec_jutaku', date: '平成5年' }; a.T03 = { v: 'tei' }; });

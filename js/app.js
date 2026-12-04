@@ -179,8 +179,8 @@ function formsHTML() {
   const rows = [
     ['決まり（法律）', '住宅宿泊事業法', '旅館業法', '国家戦略特別区域法'],
     ['役所の手続き', '届出', '許可', '認定'],
-    ['人が住む家であること', '必要', '必要ない', '認定の条件による'],
-    ['1年間に宿泊させられる日数', '180日まで', '決まりはない', '認定の条件による'],
+    ['人が住む家であること', '必要', '必要ない', '必要ない'],
+    ['1年間に宿泊させられる日数', '180日まで', '決まりはない', '上限はない（最低宿泊日数の決まりあり）'],
     ['建築の決まりでの建物の扱い', '住宅のまま', '旅館（住宅から変えるときは用途の変更）', '認定の条件による'],
   ];
   return `<details class="sites-box">
@@ -223,7 +223,7 @@ function showHome(type) {
   const items = book.items.filter(it => it.type === type);
   const full = book.items.length >= S.MAX_ITEMS;
   const mp = type === 'minpaku';
-  const n = maxQuestions(D);
+  const n = MAXQ[type] ??= maxQuestions(D);
   app.innerHTML = `
   <section class="card intro">
     <p class="back"><a href="#/">← 施設の種類を選びなおす</a></p>
@@ -253,12 +253,20 @@ function showHome(type) {
     <div class="btns">
       ${full ? '' : '<label class="button">保存したファイルを読み込む<input type="file" accept=".json,application/json" data-act="import" class="visually-hidden"></label>'}
     </div>
+    ${full ? '' : '<p class="errmsg" data-importmsg role="alert" aria-live="assertive"></p>'}
     ${full ? '' : '<p class="note">読み込んだファイルは、新しい物件として一覧に足します（保存したときの種類のまま）。今ある物件は消えません。</p>'}
   </section>
   ${beforeHTML()}`;
 }
 
 // ---------- 質問の画面 ----------
+// 質問の数：土地・建物をくり返さない種類（民泊・旅館業）は「最大○問」。最大はデータから出す（種類ごとに1回だけ計算）
+const MAXQ = {};
+function countText(i, seq) {
+  if (D.questions.questions.some(q => q.each)) return `質問 ${i + 1}／${seq.length}（答えによって増えたり減ったりします）`;
+  const n = MAXQ[state.type] ??= maxQuestions(D);
+  return `質問 ${i + 1}（最大${n}問・答えによって変わります）`;
+}
 function showQuestion(key) {
   const seq = buildSequence(state, D);
   const i = seq.findIndex(s => s.key === key);
@@ -269,7 +277,7 @@ function showQuestion(key) {
   const sec = D.questions.sections[q.sec];
   app.innerHTML = `
   <section class="card question" data-q="${esc(q.id)}">
-    <p class="crumb"><span class="pname-tag">${esc(state.name)}</span> ▸ ${esc(sec)}${step.kind ? ' ▸ ' + esc(entName(step)) : ''}<span class="count">質問 ${i + 1}／${seq.length}（答えによって増えたり減ったりします）</span></p>
+    <p class="crumb"><span class="pname-tag">${esc(state.name)}</span> ▸ ${esc(sec)}${step.kind ? ' ▸ ' + esc(entName(step)) : ''}<span class="count">${countText(i, seq)}</span></p>
     <div class="bar" aria-hidden="true"><span class="w${Math.round((i + 1) / seq.length * 20) * 5}"></span></div>
     ${fixing ? '<p class="fixnote">答えを直しています。答えると結果の画面に戻ります（直したことで新しく必要になった質問があれば、先にそれだけ聞きます）。</p>' : ''}
     <h1 class="qtext">${esc(q.text)}</h1>
@@ -531,6 +539,8 @@ async function onChange(e) {
   if (el.dataset.act !== 'import' || !el.files?.[0]) return;
   const file = el.files[0];
   el.value = '';
+  const msg = app.querySelector('[data-importmsg]');
+  if (msg) msg.textContent = '';
   try {
     if (book.items.length >= S.MAX_ITEMS) throw new Error(`登録できるのは${S.MAX_ITEMS}件までです。使わない物件を消してから読み込んでください。`);
     const it = S.parseImport(await file.text(), file.name.replace(/\.json$/i, ''));
@@ -539,7 +549,7 @@ async function onChange(e) {
     book.items.push(it);
     select(it.id);
     go('#/result');
-  } catch (err) { alert(err.message); }
+  } catch (err) { if (msg) msg.textContent = err.message; }
 }
 
 // ---------- 結果の画面 ----------
