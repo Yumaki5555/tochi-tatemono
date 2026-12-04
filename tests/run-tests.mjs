@@ -366,7 +366,7 @@ checkData(dataM, '民泊：');
 {
   const qs = dataM.questions.questions;
   ok(qs.length >= 8 && qs.length <= 16 && qs.every(q => !q.each), `民泊：質問は施設1つ分（${qs.length}問）`);
-  ok(maxQuestions(dataM) === 11, `民泊：最大の質問数は11問（計算：${maxQuestions(dataM)}）`);
+  ok(maxQuestions(dataM) === 12, `民泊：最大の質問数は12問（計算：${maxQuestions(dataM)}）`);
   ok(Object.keys(dataM.rules.statusLegend).join() === 'ok,chk,unk,na', '民泊：状況の言葉は4つ');
 }
 // 状況の表：6行。要確認なら、その決まりの聞く先が結果に出ている
@@ -389,7 +389,9 @@ const lawIds = (r, t) => (topicOf(r, t)?.laws || []).map(l => l.id);
 const notesOf = (r, t) => (topicOf(r, t)?.notes || []).join('\n');
 
 runM('民泊：自宅の一部を貸す', baseM(), r => {
-  ok(JSON.stringify(stOf(r)) === JSON.stringify({ toki: 'ok', eigyo: 'ok', kenchiku: 'na', basho: 'ok', shobo: 'unk', zei: 'ok' }), `民泊：自宅：状況 ${JSON.stringify(stOf(r))}`);
+  ok(JSON.stringify(stOf(r)) === JSON.stringify({ toki: 'ok', eigyo: 'ok', kenchiku: 'na', basho: 'ok', shobo: 'unk', zei: 'unk' }), `民泊：自宅：状況 ${JSON.stringify(stOf(r))}`);
+  ok(/人が住む部分の割合や、1月1日の使い方/.test(r.status.find(x => x.id === 'zei').text) && !topicOf(r, 'zei'), '民泊：自宅：税は「食い違いなし」にせず、問い合わせも出さない');
+  ok(r.done.some(x => x.startsWith('人が住む家としての使われ方（公開されている案内や、ふだん見聞きしていることから）')), '民泊：自宅：住み方は、ふだん見聞きしていることも使える');
   ok(ids(r) === 'minpaku,shobo', `民泊：自宅：聞く先は民泊の担当と消防署だけ（${ids(r)}）`);
   ok(topicOf(r, 'minpaku').points.length === 3 && /180日/.test(pts(r, 'minpaku')) && /M123456789/.test(pts(r, 'minpaku')), '民泊：自宅：届出・日数・条例の3点を聞く');
   ok(/50㎡以下/.test(notesOf(r, 'shobo')), '民泊：自宅：消防の50㎡の決まりを書く');
@@ -403,13 +405,18 @@ runM('民泊：宿泊専用', M(a => { a.K04 = { v: 'none' }; }), r => {
   ok(s.toki === 'chk' && s.eigyo === 'chk' && s.zei === 'chk', '民泊：宿泊専用：登記・届出・税が要確認');
   ok(/人が住む家に当たること/.test(pts(r, 'minpaku')) && /管理の委託/.test(pts(r, 'minpaku')), '民泊：宿泊専用：住宅の決まりと管理の委託を聞く');
   ok(/住宅用地の特例/.test(pts(r, 'zei')) && /別荘/.test(notesOf(r, 'zei')) && lawIds(r, 'zei').includes('soumu_minpaku'), '民泊：宿泊専用：住宅用地の特例を確かめてもらう（総務省の通知が根拠）');
+  ok(/200㎡までの部分が6分の1/.test(notesOf(r, 'zei')) && /都市計画税/.test(notesOf(r, 'zei')) && /そのまま6分の1になる、という意味ではありません/.test(notesOf(r, 'zei')) && lawIds(r, 'zei').includes('chiho_702_3'), '民泊：宿泊専用：住宅用地の特例でどれだけ軽くなるかを書く');
   ok(!topicOf(r, 'moj_shurui'), '民泊：宿泊専用：民泊は登記の種類の変更を聞かない');
 });
 runM('民泊：住む人を募集', M(a => { a.K04 = { v: 'boshu' }; }), r => {
   ok(/実際に住む人を求める募集/.test(pts(r, 'minpaku')) && /管理の委託/.test(pts(r, 'minpaku')) && stOf(r).eigyo === 'chk', '民泊：募集：募集の中身と委託を聞く');
 });
 runM('民泊：人が住んでいるかわからない', M(a => { a.K04 = { v: 'unk' }; }), r => {
-  ok(/家主が住む形の届出か/.test(pts(r, 'minpaku')) && stOf(r).eigyo === 'unk' && stOf(r).zei === 'unk' && !topicOf(r, 'zei'), '民泊：わからない：家主が住む形かを聞く・税は未確認');
+  ok(/家主が住む形の届出か/.test(pts(r, 'minpaku')) && stOf(r).eigyo === 'unk' && stOf(r).zei === 'unk', '民泊：わからない：家主が住む形かを聞く・税は未確認');
+  ok(/1月1日の使い方を含めて/.test(pts(r, 'zei')) && /6分の1/.test(notesOf(r, 'zei')) && /第22条/.test(notesOf(r, 'zei')) && /税の担当課に/.test(r.status.find(x => x.id === 'zei').text), '民泊：わからない：税の担当課に使い方を確かめてもらう');
+});
+runM('特区民泊：自宅の一部', M(a => { a.K02 = { v: 'tokku', src: '市の特区民泊の一覧' }; }), r => {
+  ok(stOf(r).zei === 'unk' && !topicOf(r, 'zei'), '特区：自宅：税は「食い違いなし」にしない');
 });
 const ryo = (f = () => {}) => M(a => { a.K02 = { v: 'ryokan', src: '県の旅館業の許可施設の一覧', num: '第100号' }; a.K04 = { v: 'none' }; a.B05 = { v: 'val', areas: ['150', '100'] }; a.D01 = { v: 'notyet' }; f(a); });
 runM('旅館業：居宅から・宿泊専用・250㎡', ryo(), r => {
@@ -446,7 +453,27 @@ for (const z of ['tei', 'chu', 'kog', 'kos']) runM(`旅館業：用途地域 ${z
 for (const z of ['ju2', 'sho', 'nashi']) runM(`旅館業：用途地域 ${z}`, ryo(a => { a.T03 = { v: z }; }), r => {
   ok(!/ホテル・旅館を建てられない/.test(pts(r, 'kenchiku_youto')) && stOf(r).basho === 'ok', `旅館：${z}：用途地域は食い違いなし`);
 });
-runM('旅館業：第一種住居地域', ryo(), r => { ok(/3,000㎡以下/.test(notesOf(r, 'kenchiku_youto')) && stOf(r).basho === 'ok', '旅館：第一種住居：3,000㎡の決まりを書く'); });
+runM('旅館業：第一種住居地域', ryo(), r => { ok(/3,000㎡以下/.test(notesOf(r, 'kenchiku_youto')) && stOf(r).basho === 'ok' && /合計は250㎡/.test(r.status.find(x => x.id === 'basho').text), '旅館：第一種住居：3,000㎡の決まりと床面積を書く'); });
+runM('旅館業：第一種住居地域・3,000㎡超え', ryo(a => { a.B05 = { v: 'val', areas: ['1600', '1500'] }; }), r => {
+  ok(stOf(r).basho === 'chk' && /3,000㎡を超えていないか/.test(pts(r, 'kenchiku_youto')), '旅館：第一種住居・3,100㎡：要確認にして建築の担当課に聞く');
+});
+runM('旅館業：第一種住居地域・床面積わからない', ryo(a => { a.B05 = { v: 'unk' }; }), r => {
+  ok(stOf(r).basho === 'unk' && !/3,000㎡を超えていないか/.test(pts(r, 'kenchiku_youto')), '旅館：第一種住居・面積不明：食い違いなしにしない');
+});
+runM('旅館業：以前は民泊新法の届出', ryo(a => { a.B02 = { v: 'ryokan' }; a.K03 = { v: 'yes', src: '県の届出住宅の一覧', date: '令和6年4月' }; }), r => {
+  const s = stOf(r);
+  ok(s.kenchiku === 'chk' && s.zei === 'chk' && /200㎡を超えるなら/.test(pts(r, 'kenchiku_youto')) && /住宅宿泊事業法第21条/.test((topicOf(r, 'kenchiku_youto')?.facts || []).join()), `旅館：切り替え：建築の用途の変更を聞く（${JSON.stringify(s)}）`);
+  ok(/令和6年4月（2024年）ごろに旅館業の許可に切り替わった/.test(pts(r, 'zei')) && r.timeline.some(t => /旅館業の許可に切り替える/.test(t.text)) && r.done.some(x => /以前は民泊新法の届出で営業していた（県の届出住宅の一覧、令和6年4月（2024年）ごろ/.test(x)), '旅館：切り替え：税に聞き、年表と確かめ済みに載せる');
+});
+runM('旅館業：以前は民泊新法・時期わからない・登記は居宅', ryo(a => { a.K03 = { v: 'yes', src: '県の届出住宅の一覧' }; }), r => {
+  ok(/以前は民泊新法の届出で営業していたようです。/.test((topicOf(r, 'moj_shurui')?.facts || []).join()) && /以前は民泊新法の届出で営業していた施設が、旅館業/.test(pts(r, 'zei')), '旅館：切り替え・時期不明：法務局に事実を添え、税に聞く');
+});
+runM('旅館業：以前は民泊新法ではない', ryo(a => { a.K03 = { v: 'no' }; }), r => {
+  ok(!/民泊新法の届出で営業/.test(all(r)), '旅館：切り替えなし：切り替えの文は出さない');
+});
+runM('民泊：切り替えの質問は旅館業だけ', M(a => { a.K03 = { v: 'yes', src: 'x', date: '令和6年' }; }), r => {
+  ok(!buildSequence(baseM(), dataM).some(x => x.q === 'K03') && !/切り替え/.test(all(r)), '民泊：切り替えの質問は出さず、前の答えも使わない');
+});
 runM('民泊：工業専用地域', M(a => { a.T03 = { v: 'kos' }; }), r => {
   ok(/工業専用地域/.test(pts(r, 'minpaku')) && stOf(r).basho === 'chk', '民泊：工業専用地域：住宅を建てられない地域だと聞く');
 });
@@ -473,7 +500,17 @@ runM('民泊：登記簿がまだない', M(a => { a.P01 = { v: 'none' }; }), r 
   ok(r.first.to === 'dept-moj' && /家屋番号/.test(pts(r, 'moj_kaoku')) && stOf(r).toki === 'unk' && !r.done.some(x => /登記上の種類/.test(x)), '登記簿なし：家屋番号の調べ方から（前の答えは使わない）');
 });
 runM('自宅の一部で旅館', ryo(a => { a.K04 = { v: 'live' }; }), r => {
-  ok(/住む部分の割合/.test(pts(r, 'zei')) && stOf(r).zei === 'chk' && stOf(r).toki === 'ok' && !topicOf(r, 'moj_shurui'), '自宅兼旅館：住む部分の割合を確かめてもらう');
+  ok(/住む部分の割合/.test(pts(r, 'zei')) && stOf(r).zei === 'chk', '自宅兼旅館：住む部分の割合を確かめてもらう');
+  ok(stOf(r).toki === 'chk' && /種類を2つ登記することになるか/.test(pts(r, 'moj_shurui')) && /第113条/.test(notesOf(r, 'moj_shurui')), '自宅兼旅館：登記は要確認にして、法務局に種類を2つにするかを聞く');
+});
+runM('旅館業：人が住んでいるかわからない', ryo(a => { a.K04 = { v: 'unk' }; }), r => {
+  ok(stOf(r).toki === 'chk' && /種類の変更の登記が要るか/.test(pts(r, 'moj_shurui')) && /1月1日の使い方を含めて/.test(pts(r, 'zei')) && /第382条/.test(notesOf(r, 'zei')), '旅館：住み方不明：法務局と税の担当課に聞く');
+});
+runM('旅館業：登記は居宅・旅館で宿泊専用', ryo(a => { a.B02 = { v: 'kyotaku_ryokan', text: '居宅・旅館' }; }), r => {
+  ok(stOf(r).toki === 'chk' && /居宅の部分がなくなり/.test(pts(r, 'moj_shurui')), '旅館：居宅・旅館で宿泊専用：種類の変更を聞く');
+});
+runM('旅館業：登記は居宅・旅館で自宅の一部', ryo(a => { a.B02 = { v: 'kyotaku_ryokan', text: '居宅・旅館' }; a.K04 = { v: 'live' }; }), r => {
+  ok(stOf(r).toki === 'ok' && !topicOf(r, 'moj_shurui'), '旅館：居宅・旅館で自宅の一部：登記は食い違いなし');
 });
 runM('民泊：登記が旅館', M(a => { a.B02 = { v: 'ryokan' }; }), r => {
   ok(/民泊新法の住宅として扱っているか/.test(pts(r, 'minpaku')) && stOf(r).toki === 'chk', '民泊：登記が旅館：住宅としての扱いを聞く');
