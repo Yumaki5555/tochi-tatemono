@@ -26,10 +26,10 @@ const pts = (r, id) => (topicOf(r, id)?.points || []).join('\n');
 const all = r => JSON.stringify(r) + JSON.stringify(makeScripts(r));
 
 // ---- どの結果にも当てはまる決まり ----
-function common(r, name, st) {
+function common(r, name, st, D = data) {
   const text = all(r);
   ok(!/違法|合法|危険|違反/.test(text), `${name}：使わない言葉が出ていない`);
-  ok(!/undefined|NaN|null|\{[A-Za-z]/.test(text.replace(/"(verified|url|basis)":null/g, '')), `${name}：うめこみ残りがない`);
+  ok(!/undefined|NaN|null|\{[A-Za-z]/.test(text.replace(/"(verified|url|basis|sheets|status)":null/g, '')), `${name}：うめこみ残りがない`);
   const topics = r.depts.flatMap(d => d.topics);
   ok(topics.length === new Set(topics.map(t => t.id)).size, `${name}：同じ質問（話題）が重ならない`);
   ok(r.depts.length === new Set(r.depts.map(d => d.id)).size, `${name}：同じ課が重ならない`);
@@ -52,12 +52,12 @@ function common(r, name, st) {
   const addr = ((st.answers || {}).P02?.addr || '').trim();
   ok(addr ? !all(r).includes(ADDR_SLOT) : scripts.every(s => s.phone.includes(ADDR_SLOT) && s.email.includes(ADDR_SLOT)), `${name}：所在地が空なら、問い合わせ文に言い換える場所を示す`);
   ok(!r.first || ['scripts', ...r.depts.map(d => 'dept-' + d.id), ...r.docs.map(d => 'doc-' + d.id)].includes(r.first.to), `${name}：まずすることは結果に出している項目から選ぶ`);
-  const A = activeState(st, data).answers;
+  const A = activeState(st, D).answers;
   ok(!(r.first?.to === 'doc-toshizu' && A.T01 && A.T01.v !== 'unk') && !(r.first?.to === 'doc-gaiyosho' && ['rec', 'norec'].includes(A.D01?.v)) && !(r.first?.to === 'doc-kaihatsu_toroku' && ['rec', 'norec'].includes(A.D02?.v)), `${name}：確かめ済みの作業を勧めない`);
   ok(r.docs.every(d => d.where && d.how), `${name}：資料に「どこで・どうやって」がある`);
   // 確かめ済み：件数は一覧の数そのもの。登記上の地目・種類は、わかっているときだけ1回載る
   ok(r.counts.done === r.done.length && r.done.every(Boolean) && new Set(r.done).size === r.done.length, `${name}：確かめ済みの件数が一覧と合う`);
-  const act = activeState(st, data);
+  const act = activeState(st, D);
   const KNOWN_B02 = ['kyotaku', 'kyodo', 'jimusho', 'soko', 'shukai', 'shukyo'];
   act.bldgs.forEach((b, n) => {
     const want = KNOWN_B02.includes(b.B02?.v) || (b.B02?.v === 'other' && !!String(b.B02.text || '').trim());
@@ -76,35 +76,50 @@ function common(r, name, st) {
     ok(Object.values(c).every(v => v === 1), `${name}：建築の担当課に「${what}」を建物ごとに1回だけ聞く`);
   }
   ok(!scripts.filter(s => s.dept === 'kenchiku').some(s => /市(では|として|の記録)/.test(s.phone + s.email + s.list)), `${name}：建築の担当課を「市」と呼ばない`);
-  const csv = toCSV(r, st, data);
+  const csv = toCSV(r, st, D);
   ok(csv.split('\r\n').length > 3, `${name}：CSVを書き出せる`);
 }
-const run = (name, st, checks) => { const r = evaluate(st, data); common(r, name, st); checks(r); return r; };
+const run = (name, st, checks, D = data) => { const r = evaluate(st, D); common(r, name, st, D); checks(r); return r; };
 
 // ---- データのつながりの確認 ----
-const Q = Object.fromEntries(data.questions.questions.map(q => [q.id, q]));
 const walk = (c, f) => { if (!c || typeof c !== 'object') return; if (c.q) f(c); for (const k of ['all', 'any', 'none']) (c[k] || []).forEach(x => walk(x, f)); };
+function checkData(data, tag) {
+const Q = Object.fromEntries(data.questions.questions.map(q => [q.id, q]));
+const ok2 = (c, n) => ok(c, tag + n);
+const okq = (rule, c) => {
+  const q = Q[c.q];
+  ok2(!!q, `決まり ${rule}：質問 ${c.q} がある`);
+  if (!q) return;
+  const vals = c.f ? (q.fields.find(f => f.k === c.f)?.options || []).map(o => o.v) : [...(q.options || []).map(o => o.v), 'unk', 'date', 'val'];
+  ok2(c.in.every(v => vals.includes(v)), `決まり ${rule}：${c.q} の選択肢 ${c.in} がある`);
+};
+for (const x of data.rules.first || []) walk(x.when, c => okq('first', c));
+for (const row of data.rules.status || []) for (const x of row.cases) walk(x.when, c => okq('status ' + row.id, c));
+if (data.rules.look) walk(data.rules.look.when, c => okq('look', c));
 for (const rule of data.rules.rules) {
   walk(rule.when, c => {
-    const q = Q[c.q];
-    ok(!!q, `決まり ${rule.id}：質問 ${c.q} がある`);
-    if (!q) return;
-    const vals = c.f ? (q.fields.find(f => f.k === c.f)?.options || []).map(o => o.v) : [...(q.options || []).map(o => o.v), 'unk', 'date', 'val'];
-    ok(c.in.every(v => vals.includes(v)), `決まり ${rule.id}：${c.q} の選択肢 ${c.in} がある`);
+    okq(rule.id, c);
   });
-  for (const p of [...(rule.points || []), ...(rule.facts || []), ...(rule.notes || [])]) ok(!!data.rules.topics[p.topic], `決まり ${rule.id}：話題 ${p.topic} がある`);
-  for (const d of rule.docs || []) ok(!!data.documents.docs[d], `決まり ${rule.id}：資料 ${d} がある`);
-  for (const l of (rule.points || []).flatMap(p => p.laws || [])) ok(lawRef(l, data)?.verified, `決まり ${rule.id}：根拠 ${l} が照合済み`);
+  for (const p of [...(rule.points || []), ...(rule.facts || []), ...(rule.notes || [])]) ok2(!!data.rules.topics[p.topic], `決まり ${rule.id}：話題 ${p.topic} がある`);
+  for (const d of rule.docs || []) ok2(!!data.documents.docs[d], `決まり ${rule.id}：資料 ${d} がある`);
+  for (const l of (rule.points || []).flatMap(p => p.laws || [])) ok2(lawRef(l, data)?.verified, `決まり ${rule.id}：根拠 ${l} が照合済み`);
 }
 for (const [id, t] of Object.entries(data.rules.topics)) {
-  ok(!!data.departments.depts[t.dept], `話題 ${id}：課がある`);
-  ok(t.laws.every(l => lawRef(l, data)?.verified), `話題 ${id}：根拠がすべて照合済み`);
+  ok2(!!data.departments.depts[t.dept], `話題 ${id}：課がある`);
+  ok2(t.laws.every(l => lawRef(l, data)?.verified), `話題 ${id}：根拠がすべて照合済み`);
 }
-for (const q of data.questions.questions) walk(q.show, c => ok(!!Q[c.q], `質問 ${q.id}：条件の質問 ${c.q} がある`));
-ok(data.questions.questions.length >= 20 && data.questions.questions.length <= 32, `質問の数がおよそ25問（${data.questions.questions.length}）`);
-ok(data.questions.questions.every(q => !/違法|合法|危険|違反/.test(JSON.stringify(q))), '質問に使わない言葉がない');
+for (const q of data.questions.questions) walk(q.show, c => ok2(!!Q[c.q], `質問 ${q.id}：条件の質問 ${c.q} がある`));
+ok2(data.questions.questions.every(q => !/違法|合法|危険|違反/.test(JSON.stringify(q))), '質問に使わない言葉がない');
+ok2(!/違法|合法|危険|違反/.test(JSON.stringify(data.rules)), '決まりに使わない言葉がない');
 const html = existsSync(new URL('index.html', root)) ? readFileSync(new URL('index.html', root), 'utf8') : (console.log('（index.html がまだありません）'), '');
-for (const q of data.questions.questions) for (const k of q.sample?.keys || []) ok(html.includes(`data-k="${k}"`), `見本の登記簿に欄 ${k} がある（${q.id}）`);
+for (const q of data.questions.questions) if (q.sample) {
+  ok2(html.includes(`<template id="tpl-${q.sample.doc}">`), `見本の登記簿 tpl-${q.sample.doc} がある（${q.id}）`);
+  const tpl = html.slice(html.indexOf(`<template id="tpl-${q.sample.doc}">`)).split('</template>')[0];
+  for (const k of q.sample.keys) ok2(tpl.includes(`data-k="${k}"`), `見本の登記簿に欄 ${k} がある（${q.id}）`);
+}
+}
+checkData(data, '');
+ok(data.questions.questions.length >= 20 && data.questions.questions.length <= 32, `質問の数がおよそ25問（${data.questions.questions.length}）`);
 
 // ---- 日付 ----
 ok(parseDate('昭和45年')?.iso === '1970', '日付：昭和45年');
@@ -343,6 +358,161 @@ run('まだ登記簿がない', { answers: { P01: { v: 'none' }, T01: { v: 'unk'
   ok(b.cur === null && b.items[0].name === '甲' && b.items[2].name === '名前のない物件', '複数：ない番号は開かない・空の名前は補う');
   ok(uniqueName('甲', b.items) === '甲（2）' && uniqueName('甲', b.items, b.items[0].id) === '甲', '複数：同じ名前には（2）をつける');
   ok(cleanName('a\u0000b\n  c') === 'ab c' && cleanName('あ'.repeat(99)).length === MAX_NAME, '複数：名前の制御文字を除き、長さを切る');
+}
+
+// ---- 民泊・旅館業（2026-12-04）：同じ仕組みで、質問と判定のデータだけを替える ----
+const dataM = { questions: J('data/minpaku/questions.json'), rules: J('data/minpaku/rules.json'), laws: data.laws, departments: data.departments, documents: data.documents };
+checkData(dataM, '民泊：');
+{
+  const qs = dataM.questions.questions;
+  ok(qs.length >= 8 && qs.length <= 16 && qs.every(q => !q.each), `民泊：質問は施設1つ分（${qs.length}問）`);
+  ok(maxQuestions(dataM) === 11, `民泊：最大の質問数は11問（計算：${maxQuestions(dataM)}）`);
+  ok(Object.keys(dataM.rules.statusLegend).join() === 'ok,chk,unk,na', '民泊：状況の言葉は4つ');
+}
+// 状況の表：6行。要確認なら、その決まりの聞く先が結果に出ている
+const statusCheck = (r, name) => {
+  ok(Array.isArray(r.status) && r.status.length === 6 && r.sheets === null, `${name}：確かめ状況は6行`);
+  for (const x of r.status || []) {
+    ok(['ok', 'chk', 'unk', 'na'].includes(x.s) && !!x.text, `${name}：${x.title} の状況と文がある`);
+    const row = dataM.rules.status.find(y => y.id === x.id);
+    if (x.s === 'chk') ok(r.depts.some(d => row.depts.includes(d.id)), `${name}：${x.title} が要確認なら、聞く先（${row.depts}）がある`);
+  }
+};
+const runM = (name, st, checks) => run(name, st, r => { statusCheck(r, name); checks(r); }, dataM);
+const baseM = () => ({ answers: { P01: { v: 'yes' }, P02: { addr: 'みどり市さくら町一丁目2番3号' }, K01: { v: 'yes', src: '予約サイトの施設のページ', srcDate: '2026年11月1日' },
+  K02: { v: 'minpaku', src: '予約サイトの施設のページ', num: 'M123456789' }, K04: { v: 'live' }, B02: { v: 'kyotaku' }, B03: { v: 'none' }, B05: { v: 'val', areas: ['80', '40'] },
+  T01: { v: 'shigaika' }, T03: { v: 'ju1' } }, lands: [], bldgs: [] });
+const M = f => merge(baseM(), s => f(s.answers));
+const stOf = r => Object.fromEntries(r.status.map(x => [x.id, x.s]));
+const ids = r => r.depts.map(d => d.id).join();
+const lawIds = (r, t) => (topicOf(r, t)?.laws || []).map(l => l.id);
+const notesOf = (r, t) => (topicOf(r, t)?.notes || []).join('\n');
+
+runM('民泊：自宅の一部を貸す', baseM(), r => {
+  ok(JSON.stringify(stOf(r)) === JSON.stringify({ toki: 'ok', eigyo: 'ok', kenchiku: 'na', basho: 'ok', shobo: 'unk', zei: 'ok' }), `民泊：自宅：状況 ${JSON.stringify(stOf(r))}`);
+  ok(ids(r) === 'minpaku,shobo', `民泊：自宅：聞く先は民泊の担当と消防署だけ（${ids(r)}）`);
+  ok(topicOf(r, 'minpaku').points.length === 3 && /180日/.test(pts(r, 'minpaku')) && /M123456789/.test(pts(r, 'minpaku')), '民泊：自宅：届出・日数・条例の3点を聞く');
+  ok(/50㎡以下/.test(notesOf(r, 'shobo')), '民泊：自宅：消防の50㎡の決まりを書く');
+  ok(r.first.to === 'scripts', '民泊：自宅：まずすることは電話');
+  ok(r.done.some(x => x === '建物の登記上の種類：居宅') && r.done.some(x => x.startsWith('営業のかたち：民泊新法の届出（予約サイト')), '民泊：自宅：確かめ済みに種類と営業のかたち');
+  ok(!/問題なし|問題ありません|適合しています/.test(all(r)), '民泊：自宅：問題なしとは書かない');
+  ok(toCSV(r, baseM(), dataM).includes('確かめ状況,登記（建物の種類）,食い違いなし'), '民泊：自宅：CSVに確かめ状況が入る');
+});
+runM('民泊：宿泊専用', M(a => { a.K04 = { v: 'none' }; }), r => {
+  const s = stOf(r);
+  ok(s.toki === 'chk' && s.eigyo === 'chk' && s.zei === 'chk', '民泊：宿泊専用：登記・届出・税が要確認');
+  ok(/人が住む家に当たること/.test(pts(r, 'minpaku')) && /管理の委託/.test(pts(r, 'minpaku')), '民泊：宿泊専用：住宅の決まりと管理の委託を聞く');
+  ok(/住宅用地の特例/.test(pts(r, 'zei')) && /別荘/.test(notesOf(r, 'zei')) && lawIds(r, 'zei').includes('soumu_minpaku'), '民泊：宿泊専用：住宅用地の特例を確かめてもらう（総務省の通知が根拠）');
+  ok(!topicOf(r, 'moj_shurui'), '民泊：宿泊専用：民泊は登記の種類の変更を聞かない');
+});
+runM('民泊：住む人を募集', M(a => { a.K04 = { v: 'boshu' }; }), r => {
+  ok(/実際に住む人を求める募集/.test(pts(r, 'minpaku')) && /管理の委託/.test(pts(r, 'minpaku')) && stOf(r).eigyo === 'chk', '民泊：募集：募集の中身と委託を聞く');
+});
+runM('民泊：人が住んでいるかわからない', M(a => { a.K04 = { v: 'unk' }; }), r => {
+  ok(/家主が住む形の届出か/.test(pts(r, 'minpaku')) && stOf(r).eigyo === 'unk' && stOf(r).zei === 'unk' && !topicOf(r, 'zei'), '民泊：わからない：家主が住む形かを聞く・税は未確認');
+});
+const ryo = (f = () => {}) => M(a => { a.K02 = { v: 'ryokan', src: '県の旅館業の許可施設の一覧', num: '第100号' }; a.K04 = { v: 'none' }; a.B05 = { v: 'val', areas: ['150', '100'] }; a.D01 = { v: 'notyet' }; f(a); });
+runM('旅館業：居宅から・宿泊専用・250㎡', ryo(), r => {
+  const s = stOf(r);
+  ok(s.toki === 'chk' && s.kenchiku === 'chk' && s.zei === 'chk' && s.basho === 'ok', `旅館：居宅から：状況 ${JSON.stringify(s)}`);
+  ok(/200㎡を超えるなら/.test(pts(r, 'kenchiku_youto')) && /確認済証/.test(pts(r, 'kenchiku_youto')) && /250/.test(pts(r, 'kenchiku_youto')), '旅館：250㎡：用途の変更の確認申請を聞く');
+  ok(/種類の変更の登記/.test(pts(r, 'moj_shurui')) && /第113条/.test(notesOf(r, 'moj_shurui')), '旅館：居宅から：法務局に種類の変更を聞く');
+  ok(lawIds(r, 'ryokan').includes('mhlw_r8') && /2026年5月28日/.test(notesOf(r, 'ryokan')), '旅館：2026年5月28日の通知を根拠に書類を聞く');
+  ok(/第382条/.test(notesOf(r, 'zei')), '旅館：登記が住宅のままだと市町村に伝わりにくいことを書く');
+  ok(r.first.to === 'doc-gaiyosho' && r.docs.some(d => d.id === 'gaiyosho'), '旅館：まずすることは建築計画概要書を見る');
+  ok(r.depts.map(d => d.id).indexOf('moj') === 0 && ids(r).includes('hokenjo'), '旅館：聞く先に法務局と旅館業の担当');
+});
+runM('旅館業：200㎡ちょうど', ryo(a => { a.B05 = { v: 'val', areas: ['200'] }; }), r => {
+  ok(/要らない規模でも/.test(pts(r, 'kenchiku_youto')) && !/200㎡を超えるなら/.test(pts(r, 'kenchiku_youto')), '旅館：200㎡ちょうどは「超え」にしない');
+});
+runM('旅館業：床面積わからない', ryo(a => { a.B05 = { v: 'unk' }; }), r => {
+  ok(/200㎡を超えるときは/.test(pts(r, 'kenchiku_youto')) && r.docs[0].id === 'look' && /床面積/.test(r.docs[0].lines.join()) && r.first.to === 'doc-look', '旅館：面積不明：両方を聞き、登記簿で床面積を見る');
+});
+runM('旅館業：登記も新築から旅館', ryo(a => { a.B02 = { v: 'ryokan' }; }), r => {
+  ok(!topicOf(r, 'kenchiku_youto') && stOf(r).kenchiku === 'unk' && stOf(r).toki === 'ok', '旅館：新築から旅館：用途の変更は聞かず、手続き済みともしない');
+});
+runM('旅館業：昔は居宅で今は旅館', ryo(a => { a.B02 = { v: 'ryokan' }; a.B03 = { v: 'kyotaku', date: '令和元年8月1日' }; }), r => {
+  ok(!!topicOf(r, 'kenchiku_youto') && stOf(r).kenchiku === 'chk' && r.timeline.some(t => /居宅」から「旅館」に/.test(t.text)), '旅館：居宅→旅館の登記：用途の変更を聞き、時系列に入れる');
+});
+runM('旅館業：概要書で旅館の記録', ryo(a => { a.D01 = { v: 'rec_ryokan', date: '令和2年' }; }), r => {
+  ok(!topicOf(r, 'kenchiku_youto') && stOf(r).kenchiku === 'ok' && r.done.some(x => /建築計画概要書を見た（確認のときの主な用途：ホテル・旅館、令和2年/.test(x)), '旅館：旅館の記録あり：用途の変更は聞かない');
+});
+runM('旅館業：概要書に記録がない', ryo(a => { a.D01 = { v: 'norec' }; }), r => {
+  ok(/記録がなかった理由/.test(pts(r, 'kenchiku_youto')) && r.docs.some(d => d.id === 'daicho'), '旅館：記録なし：理由とほかの記録を聞く');
+});
+for (const z of ['tei', 'chu', 'kog', 'kos']) runM(`旅館業：用途地域 ${z}`, ryo(a => { a.T03 = { v: z }; }), r => {
+  ok(/ホテル・旅館を建てられない/.test(pts(r, 'kenchiku_youto')) && stOf(r).basho === 'chk', `旅館：${z}：用途地域の扱いを聞く`);
+});
+for (const z of ['ju2', 'sho', 'nashi']) runM(`旅館業：用途地域 ${z}`, ryo(a => { a.T03 = { v: z }; }), r => {
+  ok(!/ホテル・旅館を建てられない/.test(pts(r, 'kenchiku_youto')) && stOf(r).basho === 'ok', `旅館：${z}：用途地域は食い違いなし`);
+});
+runM('旅館業：第一種住居地域', ryo(), r => { ok(/3,000㎡以下/.test(notesOf(r, 'kenchiku_youto')) && stOf(r).basho === 'ok', '旅館：第一種住居：3,000㎡の決まりを書く'); });
+runM('民泊：工業専用地域', M(a => { a.T03 = { v: 'kos' }; }), r => {
+  ok(/工業専用地域/.test(pts(r, 'minpaku')) && stOf(r).basho === 'chk', '民泊：工業専用地域：住宅を建てられない地域だと聞く');
+});
+runM('民泊：低層住居専用地域', M(a => { a.T03 = { v: 'tei' }; }), r => { ok(stOf(r).basho === 'ok' && !topicOf(r, 'kenchiku_youto'), '民泊：低層住居専用地域は食い違いなし'); });
+runM('旅館業：市街化調整区域', ryo(a => { a.T01 = { v: 'chosei' }; }), r => {
+  ok(/第42条・第43条/.test(pts(r, 'kaihatsu')) && /開発登録簿/.test(pts(r, 'kaihatsu')) && r.docs.some(d => d.id === 'kaihatsu_toroku') && stOf(r).basho === 'chk', '旅館：調整区域：用途の変更の許可と開発登録簿');
+  ok(!/3,000㎡/.test(all(r)), '旅館：調整区域：用途地域の答えは使わない');
+});
+runM('民泊：市街化調整区域', M(a => { a.T01 = { v: 'chosei' }; }), r => {
+  ok(/許可の条件/.test(pts(r, 'kaihatsu')) && !/第42条・第43条/.test(pts(r, 'kaihatsu')), '民泊：調整区域：建てたときの許可の条件を聞く');
+});
+runM('特区民泊', M(a => { a.K02 = { v: 'tokku', src: '市の特区民泊の一覧' }; a.D01 = { v: 'notyet' }; }), r => {
+  ok(topicOf(r, 'tokku')?.points.length === 2 && topicOf(r, 'tokku').dept === 'hokenjo' && stOf(r).kenchiku === 'unk' && stOf(r).basho === 'unk', '特区：認定と場所の決まりを聞く');
+  ok(lawIds(r, 'tokku').includes('tokku_13'), '特区：国家戦略特別区域法が根拠');
+});
+runM('営業のかたちがわからない', M(a => { a.K02 = { v: 'unk' }; }), r => {
+  ok(/届出が出ているか/.test(pts(r, 'minpaku')) && /旅館業の許可や、特区民泊の認定/.test(pts(r, 'ryokan')) && r.first.to === 'doc-eigyo_kakunin', '不明：届出・許可の両方を聞き、まず番号を探す');
+  ok(stOf(r).eigyo === 'unk' && stOf(r).kenchiku === 'unk' && stOf(r).basho === 'unk', '不明：営業のかたちに関わる状況は未確認');
+});
+runM('貸し出されていないようだ', M(a => { a.K01 = { v: 'no' }; a.K02 = { v: 'unk' }; a.K04 = { v: 'unk' }; }), r => {
+  ok(!ids(r).includes('minpaku') && !ids(r).includes('hokenjo') && r.memo.length === 1 && /確かめられませんでした/.test(r.status.find(x => x.id === 'eigyo').text), '貸していない：届出・許可は聞かない');
+});
+runM('民泊：登記簿がまだない', M(a => { a.P01 = { v: 'none' }; }), r => {
+  ok(r.first.to === 'dept-moj' && /家屋番号/.test(pts(r, 'moj_kaoku')) && stOf(r).toki === 'unk' && !r.done.some(x => /登記上の種類/.test(x)), '登記簿なし：家屋番号の調べ方から（前の答えは使わない）');
+});
+runM('自宅の一部で旅館', ryo(a => { a.K04 = { v: 'live' }; }), r => {
+  ok(/住む部分の割合/.test(pts(r, 'zei')) && stOf(r).zei === 'chk' && stOf(r).toki === 'ok' && !topicOf(r, 'moj_shurui'), '自宅兼旅館：住む部分の割合を確かめてもらう');
+});
+runM('民泊：登記が旅館', M(a => { a.B02 = { v: 'ryokan' }; }), r => {
+  ok(/民泊新法の住宅として扱っているか/.test(pts(r, 'minpaku')) && stOf(r).toki === 'chk', '民泊：登記が旅館：住宅としての扱いを聞く');
+});
+runM('民泊：用途地域わからない', M(a => { a.T03 = { v: 'unk' }; }), r => {
+  ok(/用途地域/.test(pts(r, 'toshi_kuiki')) && r.first.to === 'doc-toshizu_youto' && stOf(r).basho === 'unk', '用途地域不明：都市計画図で確かめる');
+});
+{
+  // 答えを変えると、いらなくなった答え（用途地域・建築の記録）は結果に使わない
+  const s1 = ryo(a => { a.D01 = { v: 'rec_jutaku', date: '平成5年' }; a.T03 = { v: 'tei' }; });
+  const s2 = merge(s1, s => { s.answers.K02 = { v: 'minpaku', src: 'x' }; s.answers.T01 = { v: 'chosei' }; });
+  const r2 = evaluate(s2, dataM);
+  ok(!JSON.stringify(r2).includes('平成5年') && !/低層/.test(JSON.stringify(r2)) && !buildSequence(s2, dataM).some(x => x.q === 'D01' || x.q === 'T03'), '民泊：答えを変えると、いらなくなった答えは使わない');
+  const f = parseImport(serialize({ ...baseM(), name: 'さくら町の貸し家', type: 'minpaku' }));
+  ok(f.type === 'minpaku' && f.name === 'さくら町の貸し家' && JSON.stringify(evaluate(f, dataM)) === JSON.stringify(evaluate(baseM(), dataM)), '民泊：保存したファイルに種類が入り、読み込むと同じ結果');
+  ok(parseImport(serialize({ ...base(), name: '甲' })).type === 'reihai' && parseImport(JSON.stringify({ app: 'tochi-tatemono', v: 2, name: '乙', state: base() })).type === 'reihai', '種類のない前のファイルは礼拝施設などとして読む');
+  ok(normalizeBook({ items: [{ name: 'a', type: 'minpaku' }, { name: 'b', type: 'xx' }] }).items.map(x => x.type).join() === 'minpaku,reihai', '知らない種類は礼拝施設などとして読む');
+}
+{
+  // いろいろな答え（わからない・答えていないを混ぜて）でも、決まりが守られる
+  let seed = 777;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const sample = f => f.type === 'select' ? pick(f.options).v : f.type === 'date' ? pick(['平成5年', '2021年3月', '令和2年']) : 'テスト';
+  for (let k = 0; k < 400; k++) {
+    const st = { answers: {}, lands: [], bldgs: [] };
+    for (const q of dataM.questions.questions) {
+      if (rnd() < 0.15) continue;
+      let a;
+      if (q.type === 'areas') a = rnd() < 0.4 ? { v: 'unk' } : { v: 'val', areas: [pick(['80', '150', '200', '250']), '40'] };
+      else { a = q.options ? { v: pick(q.options).v } : {}; for (const f of q.fields || []) if (rnd() < 0.6 || f.required) a[f.k] = sample(f); }
+      st.answers[q.id] = a;
+    }
+    const r = evaluate(st, dataM);
+    const before = fail;
+    common(r, `民泊：いろいろな答え${k + 1}`, st, dataM);
+    statusCheck(r, `民泊：いろいろな答え${k + 1}`);
+    if (fail > before) { console.log(JSON.stringify(st)); break; }
+  }
 }
 
 // ---- 本物の登記簿（手元だけ） ----

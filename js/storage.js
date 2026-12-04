@@ -5,6 +5,9 @@ export const OLD_KEY = 'tochi-tatemono:v1'; // 1つしか登録できなかっ�
 export const APP = 'tochi-tatemono';
 export const MAX_ITEMS = 50;
 export const MAX_NAME = 40;
+// 施設の種類（はじめに選ぶ）。前の版の保存には種類がないので、礼拝施設などとして読む
+export const TYPES = ['reihai', 'minpaku'];
+export const cleanType = t => (TYPES.includes(t) ? t : 'reihai');
 
 const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 const cleanAnswers = o => {
@@ -37,13 +40,14 @@ export function normalize(s) {
 export const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-// 物件1件（答え＋名前・番号・最後に直した日時）
+// 物件1件（答え＋名前・施設の種類・番号・最後に直した日時）
 export function normalizeItem(x) {
   const o = isObj(x) ? x : {};
   return {
     ...normalize(o),
     id: typeof o.id === 'string' && /^[a-z0-9]{1,24}$/.test(o.id) ? o.id : newId(),
     name: cleanName(o.name) || '名前のない物件',
+    type: cleanType(o.type),
     updated: typeof o.updated === 'string' && !Number.isNaN(Date.parse(o.updated)) ? o.updated : null
   };
 }
@@ -76,7 +80,7 @@ export function fromOld(old) {
 // 1件をファイルに保存する形
 export function serialize(item) {
   const it = normalizeItem(item);
-  return JSON.stringify({ app: APP, v: 2, saved: new Date().toISOString(), name: it.name, state: normalize(it) }, null, 2);
+  return JSON.stringify({ app: APP, v: 2, saved: new Date().toISOString(), name: it.name, type: it.type, state: normalize(it) }, null, 2);
 }
 
 // ファイルから1件を読む（前の版のファイルには名前がないので、fallbackName を使う）
@@ -85,7 +89,7 @@ export function parseImport(text, fallbackName = '') {
   try { j = JSON.parse(text); } catch { throw new Error('ファイルを読めませんでした（JSONの形ではありません）'); }
   if (!j || j.app !== APP || !j.state) throw new Error('この確認帖で保存したファイルではありません');
   const st = normalize(j.state);
-  return normalizeItem({ ...st, name: cleanName(j.name) || cleanName(st.answers.P02?.addr) || cleanName(fallbackName) || '読み込んだ物件' });
+  return normalizeItem({ ...st, type: j.type, name: cleanName(j.name) || cleanName(st.answers.P02?.addr) || cleanName(fallbackName) || '読み込んだ物件' });
 }
 
 // 同じ名前があれば「（2）」などをつける

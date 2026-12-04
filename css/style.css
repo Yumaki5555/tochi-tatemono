@@ -192,3 +192,33 @@ ul.look li { margin: 2px 0; }
   details > summary { list-style: none; }
   .karte { break-before: page; }
 }
+
+/* 施設の種類を選ぶ（はじめの画面） */
+.kinds { list-style: none; padding: 0; margin: 14px 0 4px; display: grid; gap: 12px; }
+.kind { display: block; padding: 14px 16px; border: 2px solid var(--main); border-radius: 12px; text-decoration: none; color: var(--ink); background: var(--card); }
+.kind:hover, .kind:focus-visible { background: var(--soft); }
+.kind b { display: block; font-size: 1.15rem; color: var(--main); }
+.kind b::after { content: " →"; }
+.kind span { display: block; font-size: .9rem; color: var(--sub); }
+.kind .kcount { margin-top: 4px; color: var(--main); font-weight: 600; }
+.back { margin: 0 0 4px; font-size: .9rem; }
+.kindtag { display: inline-block; margin: 0 0 4px; padding: 1px 10px; border-radius: 999px; background: var(--soft); color: var(--main); font-size: .85rem; font-weight: 700; }
+@media (min-width: 640px) { .kinds { grid-template-columns: 1fr 1fr; } }
+
+/* 民泊・旅館業：3つの形の表と、決まりごとの確かめ状況 */
+.tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.cmp, table.status { width: 100%; border-collapse: collapse; font-size: .9rem; margin: 8px 0 12px; }
+table.cmp th, table.cmp td, table.status th, table.status td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
+table.cmp thead th, table.status thead th { background: var(--soft); }
+table.cmp tbody th, table.status tbody th { background: #f7f9fa; font-weight: 600; }
+table.cmp { min-width: 520px; }
+table.status tbody th { width: 30%; }
+table.status .law { display: block; font-weight: 400; font-size: .8rem; color: var(--sub); }
+.st { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; font-size: .85rem; font-weight: 700; border: 1px solid; }
+.st-ok { color: #1d6b3a; border-color: #1d6b3a; background: #eaf6ee; }
+.st-chk { color: var(--warn); border-color: var(--warn); background: #fff3e0; }
+.st-unk { color: var(--sub); border-color: #9aa5b1; background: #f2f4f6; }
+.st-na { color: var(--sub); border-color: var(--line); background: #fff; }
+.legend { list-style: none; padding: 0; margin: 4px 0 0; font-size: .85rem; color: var(--sub); }
+.legend li { margin: 4px 0; }
+.legend .st { margin-right: 8px; }

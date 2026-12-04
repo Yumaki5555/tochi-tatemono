@@ -4,8 +4,19 @@ import * as S from './storage.js';
 
 const TODOKERU = 'https://yumaki5555.github.io/todokeru/';
 const app = document.getElementById('app');
-const D = {};
+// 施設の種類ごとの判定データ（法律・担当課・資料は共通）。D・qmap は今開いている物件の種類のもの
+const DATA = {}, QMAP = {}, SH = {};
+let D = null;
 let qmap = {};
+const KIND = {
+  reihai: { label: '礼拝施設・集会所など', about: '居宅や倉庫などとして登記された建物が、礼拝や集会に使われているときなど', example: '例：さくら町の集会所' },
+  minpaku: { label: '民泊・旅館業', about: '住宅などが、宿泊施設（民泊・旅館・簡易宿所など）として使われているとき', example: '例：さくら町の貸し家' }
+};
+const use = type => { D = DATA[type] || DATA.reihai; qmap = QMAP[type] || QMAP.reihai; };
+const dataOf = it => DATA[it.type] || DATA.reihai;
+// いま見ている物件の一覧（種類ごと）
+const homeType = () => (decodeURIComponent(location.hash.slice(1)) === '/minpaku' ? 'minpaku' : 'reihai');
+const homeHash = () => '#/' + (state ? state.type : homeType());
 let book = S.normalizeBook({}); // 登録した物件の一覧
 let state = null; // 今開いている物件（答え＋名前）
 let draft = null; // 今の画面で選びかけの答え
@@ -18,17 +29,18 @@ const today = () => new Date().toLocaleDateString('sv-SE').replace(/-/g, '');
 const entName = s => s.kind ? `${s.kind === 'land' ? '土地' : '建物'}${s.n + 1}` : '';
 
 async function init() {
+  const load = async p => { const r = await fetch(p); if (!r.ok) throw new Error(p); return r.json(); };
   try {
-    for (const k of ['questions', 'rules', 'laws', 'departments', 'documents']) {
-      const r = await fetch(`data/${k}.json`);
-      if (!r.ok) throw new Error(k);
-      D[k] = await r.json();
+    for (const k of ['laws', 'departments', 'documents']) SH[k] = await load(`data/${k}.json`);
+    for (const [type, dir] of [['reihai', 'data/'], ['minpaku', 'data/minpaku/']]) {
+      DATA[type] = { questions: await load(dir + 'questions.json'), rules: await load(dir + 'rules.json'), ...SH };
+      QMAP[type] = Object.fromEntries(DATA[type].questions.questions.map(q => [q.id, q]));
     }
   } catch {
     app.innerHTML = '<p class="msg">データを読み込めませんでした。ページを読み込み直してください。</p>';
     return;
   }
-  qmap = Object.fromEntries(D.questions.questions.map(q => [q.id, q]));
+  use('reihai');
   book = S.loadBook();
   state = book.items.find(it => it.id === book.cur) || null;
   window.addEventListener('hashchange', route);
@@ -47,10 +59,14 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   draft = null; editing = null;
   if (!h.startsWith('/q/')) fixing = null;
+  if (state) use(state.type);
+  const inItem = h.startsWith('/q/') || h === '/result';
   if (h.startsWith('/q/') && state) showQuestion(h.slice(3));
   else if (h === '/result' && state) showResult();
-  else { if (h !== '/') history.replaceState(null, '', '#/'); showHome(); }
-  document.title = state && h !== '/' ? `${state.name}｜土地と建物の確認帖` : '土地と建物の確認帖';
+  else if (h === '/reihai' || h === '/minpaku') showHome(h.slice(1));
+  else { if (h !== '/') history.replaceState(null, '', '#/'); showChooser(); }
+  const kind = KIND[h.slice(1)];
+  document.title = state && inItem ? `${state.name}｜土地と建物の確認帖` : kind ? `${kind.label}｜土地と建物の確認帖` : '土地と建物の確認帖';
   window.scrollTo(0, 0);
   const head = app.querySelector('h1, h2');
   if (head) { head.setAttribute('tabindex', '-1'); head.focus({ preventScroll: true }); }
@@ -76,7 +92,7 @@ function save(touch) {
 function select(id) {
   const it = book.items.find(x => x.id === id);
   if (!it) return false;
-  book.cur = id; state = it; save(false);
+  book.cur = id; state = it; use(it.type); save(false);
   return true;
 }
 function currentStep() {
@@ -99,7 +115,7 @@ function commit(step, ans) {
 }
 // 答えた質問の数／今の質問の数
 function progress(st) {
-  const seq = buildSequence(st, D);
+  const seq = buildSequence(st, dataOf(st));
   const lst = k => (k === 'land' ? st.lands : st.bldgs);
   return { done: seq.filter(s => (s.kind ? (lst(s.kind)[s.n] || {})[s.q] : st.answers[s.q])).length, total: seq.length };
 }
@@ -126,7 +142,7 @@ function itemHTML(it) {
 }
 
 function sitesHTML() {
-  const sites = D.documents.sites || [];
+  const sites = SH.documents.sites || [];
   if (!sites.length) return '';
   return `<details class="sites-box" id="sites">
     <summary>インターネットで調べられるサイト（${sites.length}つ）</summary>
@@ -140,9 +156,15 @@ function sitesHTML() {
   </details>`;
 }
 // 進め方（5つのステップ）。1と2の「ネットで…」を押すと、下のサイト一覧が開く
-function stepsHTML() {
-  const net = label => (D.documents.sites || []).length ? `<button type="button" class="linkish" data-act="sites" aria-controls="sites">${label} ▾</button>` : '';
-  const steps = [
+function stepsHTML(type) {
+  const net = label => (SH.documents.sites || []).length ? `<button type="button" class="linkish" data-act="sites" aria-controls="sites">${label} ▾</button>` : '';
+  const steps = type === 'minpaku' ? [
+    ['営業のかたちを確かめる', '予約サイトの施設のページや、道路から見える標識で、届出番号・許可番号を見ます'],
+    ['登記簿を取る', `建物の登記簿。法務局の窓口・郵送・オンラインで。${net('ネットで見る')}`],
+    ['区域と用途地域を確かめる', '市町村の都市計画の地図で'],
+    ['役所の記録を見る', '建築計画概要書・開発登録簿（だれでも見られます）'],
+    ['担当の課に聞く', '1〜4でわからなかったことだけ'],
+  ] : [
     ['地番を調べる', `住所から調べます。法務局に電話で聞けます。${net('ネットで調べる')}`],
     ['登記簿を取る', `土地と建物の両方。となりの土地（駐車場など）も。法務局の窓口・郵送・オンラインで。${net('ネットで見る')}`],
     ['区域を確かめる', '市町村の都市計画の地図で、市街化調整区域かどうか'],
@@ -152,34 +174,24 @@ function stepsHTML() {
   return `<ol class="stepper" role="list">${steps.map(([t, d]) => `<li><b>${t}</b><span class="sd">${d}</span></li>`).join('')}</ol>`;
 }
 
-function showHome() {
-  const full = book.items.length >= S.MAX_ITEMS;
-  app.innerHTML = `
-  <section class="card intro">
-    <h1>登記簿から、次に見る資料と聞く先を整理します</h1>
-    <p>土地や建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>
-    <div class="btns">${book.items.length ? '<button class="primary" data-act="jump" data-to="start">登録した物件へ ▾</button>' : '<button class="primary" data-act="jump" data-to="start" data-focus="[data-newname]">はじめる ▾</button>'}</div>
-    <h2 class="small">進め方</h2>
-    ${stepsHTML()}
-    ${sitesHTML()}
-  </section>
-  <section class="card" id="start">
-    <h2>登録した物件</h2>
-    ${book.items.length ? `<ul class="props">${book.items.map(itemHTML).join('')}</ul>` : '<p>まだ登録した物件はありません。下で名前を書いて登録してください。</p>'}
-    <h2 class="small">新しい物件を登録する</h2>
-    ${full ? `<p>登録できるのは${S.MAX_ITEMS}件までです。使わない物件を「JSONで保存」してから消すと、新しく登録できます。</p>` : `
-    <div class="namebox">
-      <label class="field" for="f-newname">物件の名前（自分で決めて書きます）<input id="f-newname" type="text" data-newname maxlength="${S.MAX_NAME}" placeholder="例：さくら町の集会所" autocomplete="off"></label>
-      <button class="primary" data-act="new">登録してはじめる</button>
-    </div>
-    <p class="hint">質問の数は答えによって変わります（土地と建物が1つずつなら最大${maxQuestions(D)}問）。わからない項目は、そのまま進めます。</p>
-    <p class="note">あとで見分けやすい名前にしてください（${S.MAX_NAME}文字まで。あとから変えられます）。持ち主の名前は書かないでください。</p>`}
-    <p class="msg" role="alert" aria-live="polite"></p>
-    <div class="btns">
-      ${full ? '' : '<label class="button">保存したファイルを読み込む<input type="file" accept=".json,application/json" data-act="import" class="visually-hidden"></label>'}
-    </div>
-    ${full ? '' : '<p class="note">読み込んだファイルは、新しい物件として一覧に足します。今ある物件は消えません。</p>'}
-  </section>
+// 民泊・旅館業の3つの形（はじめの画面で見くらべる表）
+function formsHTML() {
+  const rows = [
+    ['決まり（法律）', '住宅宿泊事業法', '旅館業法', '国家戦略特別区域法'],
+    ['役所の手続き', '届出', '許可', '認定'],
+    ['人が住む家であること', '必要', '必要ない', '認定の条件による'],
+    ['1年間に宿泊させられる日数', '180日まで', '決まりはない', '認定の条件による'],
+    ['建築の決まりでの建物の扱い', '住宅のまま', '旅館（住宅から変えるときは用途の変更）', '認定の条件による'],
+  ];
+  return `<details class="sites-box">
+    <summary>民泊・旅館業の3つの形（くらべる表）</summary>
+    <div class="tablewrap"><table class="cmp"><thead><tr><th scope="col"></th><th scope="col">民泊新法の届出</th><th scope="col">旅館業の許可</th><th scope="col">特区民泊の認定</th></tr></thead>
+    <tbody>${rows.map(([h, ...v]) => `<tr><th scope="row">${h}</th>${v.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="note">「民泊」と呼ばれていても、旅館業の許可を受けている施設があります。はじめに、営業のかたちを確かめます。</p>
+  </details>`;
+}
+
+const beforeHTML = () => `
   <section class="card">
     <h2>はじめる前に</h2>
     <ul>
@@ -191,6 +203,59 @@ function showHome() {
       <li>法律に合っているかどうかを決めるものではありません。「この資料を見れば確かめられる」「ここに聞けばわかる」を整理します。</li>
     </ul>
   </section>`;
+
+// いちばん初めの画面：どの施設について確かめるかを選ぶ
+function showChooser() {
+  const count = type => book.items.filter(it => it.type === type).length;
+  app.innerHTML = `
+  <section class="card intro">
+    <h1>どの施設について確かめますか？</h1>
+    <p>土地や建物の登記簿（登記事項証明書）を見ながら質問に答えると、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。<strong>登記簿がまだなくても始められます。</strong></p>
+    <ul class="kinds" role="list">${Object.entries(KIND).map(([type, k]) => `
+      <li><a class="kind" href="#/${type}"><b>${esc(k.label)}</b><span>${esc(k.about)}</span>${count(type) ? `<span class="kcount">登録した物件 ${count(type)}件</span>` : ''}</a></li>`).join('')}
+    </ul>
+  </section>
+  ${beforeHTML()}`;
+}
+
+function showHome(type) {
+  use(type);
+  const items = book.items.filter(it => it.type === type);
+  const full = book.items.length >= S.MAX_ITEMS;
+  const mp = type === 'minpaku';
+  const n = maxQuestions(D);
+  app.innerHTML = `
+  <section class="card intro">
+    <p class="back"><a href="#/">← 施設の種類を選びなおす</a></p>
+    <p class="kindtag">${esc(KIND[type].label)}</p>
+    ${mp ? `<h1>民泊・旅館業の建物について、次に見る資料と聞く先を整理します</h1>
+    <p>予約サイトなどの公開されている案内と、建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>6つの決まり（登記・営業の届出や許可・建築・場所・消防・固定資産税）ごとの確かめ状況</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>`
+    : `<h1>登記簿から、次に見る資料と聞く先を整理します</h1>
+    <p>土地や建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>`}
+    <div class="btns">${items.length ? '<button class="primary" data-act="jump" data-to="start">登録した物件へ ▾</button>' : '<button class="primary" data-act="jump" data-to="start" data-focus="[data-newname]">はじめる ▾</button>'}</div>
+    <h2 class="small">進め方</h2>
+    ${stepsHTML(type)}
+    ${mp ? formsHTML() : ''}
+    ${sitesHTML()}
+  </section>
+  <section class="card" id="start">
+    <h2>登録した物件（${esc(KIND[type].label)}）</h2>
+    ${items.length ? `<ul class="props">${items.map(itemHTML).join('')}</ul>` : '<p>まだ登録した物件はありません。下で名前を書いて登録してください。</p>'}
+    <h2 class="small">新しい物件を登録する</h2>
+    ${full ? `<p>登録できるのは、種類を合わせて${S.MAX_ITEMS}件までです。使わない物件を「JSONで保存」してから消すと、新しく登録できます。</p>` : `
+    <div class="namebox">
+      <label class="field" for="f-newname">物件の名前（自分で決めて書きます）<input id="f-newname" type="text" data-newname maxlength="${S.MAX_NAME}" placeholder="${esc(KIND[type].example)}" autocomplete="off"></label>
+      <button class="primary" data-act="new" data-type="${type}">登録してはじめる</button>
+    </div>
+    <p class="hint">質問の数は答えによって変わります（${mp ? '' : '土地と建物が1つずつなら'}最大${n}問）。わからない項目は、そのまま進めます。</p>
+    <p class="note">あとで見分けやすい名前にしてください（${S.MAX_NAME}文字まで。あとから変えられます）。持ち主の名前は書かないでください。</p>`}
+    <p class="msg" role="alert" aria-live="polite"></p>
+    <div class="btns">
+      ${full ? '' : '<label class="button">保存したファイルを読み込む<input type="file" accept=".json,application/json" data-act="import" class="visually-hidden"></label>'}
+    </div>
+    ${full ? '' : '<p class="note">読み込んだファイルは、新しい物件として一覧に足します（保存したときの種類のまま）。今ある物件は消えません。</p>'}
+  </section>
+  ${beforeHTML()}`;
 }
 
 // ---------- 質問の画面 ----------
@@ -219,7 +284,7 @@ function showQuestion(key) {
   </section>`;
   if (q.sample) {
     const body = app.querySelector('.sample-body');
-    body.appendChild(document.getElementById(q.sample.doc === 'land' ? 'tpl-land' : 'tpl-bldg').content.cloneNode(true));
+    body.appendChild(document.getElementById('tpl-' + q.sample.doc).content.cloneNode(true));
     for (const k of q.sample.keys) body.querySelectorAll(`[data-k="${k}"]`).forEach(el => el.classList.add('hl'));
     // せまい画面では、強調した欄が見えるところまで横に動かす
     const first = body.querySelector('.hl');
@@ -312,7 +377,7 @@ async function onClick(e) {
   const b = e.target.closest('[data-act]');
   if (!b || b.tagName === 'INPUT') return;
   const act = b.dataset.act;
-  if (act === 'home') { go('#/'); return; }
+  if (act === 'home') { go(homeHash()); return; }
   if (act === 'sites') {
     const box = app.querySelector('#sites');
     if (!box) return;
@@ -338,15 +403,15 @@ async function onClick(e) {
     if (!name) { say('物件の名前を書いてください。'); input.focus(); return; }
     if (book.items.some(it => it.name === name)) { say('同じ名前の物件がすでにあります。別の名前にしてください。'); input.focus(); return; }
     if (book.items.length >= S.MAX_ITEMS) return;
-    const it = S.normalizeItem({ name });
+    const it = S.normalizeItem({ name, type: b.dataset.type });
     it.updated = new Date().toISOString();
     book.items.push(it);
     select(it.id);
     go('#/q/' + encodeURIComponent(buildSequence(state, D)[0].key));
     return;
   }
-  if (act === 'rename') { editing = b.dataset.id; showHome(); app.querySelector('[data-rename]')?.select(); return; }
-  if (act === 'rename-cancel') { editing = null; showHome(); return; }
+  if (act === 'rename') { editing = b.dataset.id; showHome(homeType()); app.querySelector('[data-rename]')?.select(); return; }
+  if (act === 'rename-cancel') { editing = null; showHome(homeType()); return; }
   if (act === 'rename-ok') {
     const input = app.querySelector('[data-rename]');
     const it = book.items.find(x => x.id === b.dataset.id);
@@ -354,7 +419,7 @@ async function onClick(e) {
     if (!it) return;
     if (!name) { say('物件の名前を書いてください。'); input.focus(); return; }
     if (book.items.some(x => x.id !== it.id && x.name === name)) { say('同じ名前の物件がすでにあります。別の名前にしてください。'); input.focus(); return; }
-    it.name = name; editing = null; save(false); showHome();
+    it.name = name; editing = null; save(false); showHome(homeType());
     say(`名前を「${name}」に変えました。`);
     return;
   }
@@ -364,12 +429,12 @@ async function onClick(e) {
     if (!confirm(`「${it.name}」を一覧から消しますか？\nこの物件の答えもすべて消えて、戻せません。\n（あとで使うかもしれないときは、先に結果の画面で「JSONで保存」してください）`)) return;
     book.items = book.items.filter(x => x !== it);
     if (book.cur === it.id) { book.cur = null; state = null; }
-    editing = null; save(false); showHome();
+    editing = null; save(false); showHome(homeType());
     say(`「${it.name}」を消しました。`);
     return;
   }
   if (b.dataset.id && !select(b.dataset.id)) return;
-  if (!state) { go('#/'); return; }
+  if (!state) { go(homeHash()); return; }
 
   if (act === 'resume') { const seq = buildSequence(state, D); const p = seq.find(s => s.key === state.pos) || seq.find(s => !getAns(s)) || seq[0]; go('#/q/' + encodeURIComponent(p.key)); return; }
   if (act === 'result') { go('#/result'); return; }
@@ -401,7 +466,7 @@ async function onClick(e) {
   if (act === 'back') {
     const seq = buildSequence(state, D);
     const i = seq.findIndex(s => s.key === step.key);
-    go(i > 0 ? '#/q/' + encodeURIComponent(seq[i - 1].key) : '#/');
+    go(i > 0 ? '#/q/' + encodeURIComponent(seq[i - 1].key) : homeHash());
     return;
   }
   if (act === 'opt') {
@@ -485,6 +550,21 @@ function lawList(laws) {
   return `<ul class="laws">${laws.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>：${esc(l.about)}（${ymd(l.verified) ? '出典との自動照合日 ' + esc(ymd(l.verified)) : '照合日未記録'}）</li>`).join('')}</ul>`;
 }
 
+// 民泊・旅館業：6つの決まりごとの確かめ状況（食い違いなし・要確認・未確認・対象外）
+function statusHTML(rows) {
+  const L = D.rules.statusLegend;
+  return `
+  <section class="card" id="status">
+    <h2>決まりごとの確かめ状況</h2>
+    <p class="note">ここまでの答えで確かめられた範囲の状況です。法律に合っているかどうかを決めるものではありません。</p>
+    <div class="tablewrap"><table class="status">
+      <thead><tr><th scope="col">決まり</th><th scope="col">状況</th><th scope="col">わかったこと・次にすること</th></tr></thead>
+      <tbody>${rows.map(x => `<tr><th scope="row">${esc(x.title)}<span class="law">${esc(x.law)}</span></th><td><span class="st st-${esc(x.s)}">${esc(L[x.s].label)}</span></td><td>${esc(x.text)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <ul class="legend">${['ok', 'chk', 'unk', 'na'].map(k => `<li><span class="st st-${k}">${esc(L[k].label)}</span>${esc(L[k].about)}</li>`).join('')}</ul>
+  </section>`;
+}
+
 function showResult() {
   const r = evaluate(state, D);
   const scripts = makeScripts(r);
@@ -512,7 +592,7 @@ function showResult() {
       <button class="quiet" data-act="home">物件の一覧へ</button>
     </div>
   </section>
-
+  ${r.status ? statusHTML(r.status) : ''}
   <section class="card">
     <h2>担当課ごとのまとめ</h2>
     <p class="note">${esc(D.departments.note)}</p>
@@ -562,7 +642,7 @@ function showResult() {
     ${r.memo.length ? `<h2>整理のための記録</h2><ul>${r.memo.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
   </section>
 
-  <section class="card">
+  ${r.sheets ? `<section class="card">
     <details class="karte"><summary>施設カルテに書き写すための表（印刷にも入ります）</summary>
       <h3>土地・区域（土地ごと）</h3>
       ${r.sheets.lands.length ? r.sheets.lands.map(s => sheet(s.title, s.rows)).join('') : '<p>土地の登記簿の答えはありません。</p>'}
@@ -571,7 +651,7 @@ function showResult() {
       <h3>記録の照らし合わせ</h3>
       ${r.sheets.check.map(s => sheet(s.title, s.rows)).join('')}
     </details>
-  </section>
+  </section>` : ''}
 
   <section class="card noprint">
     <details><summary>答えの一覧（直したい答えを選べます）</summary>

@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>土地と建物の確認帖</title>
-<meta name="description" content="登記簿がまだなくても始められます。次に見る資料と、どの課に何を聞くかを1枚にまとめます。宗教施設・集会所などの土地と建物。">
+<meta name="description" content="登記簿がまだなくても始められます。次に見る資料と、どの課に何を聞くかを1枚にまとめます。礼拝施設・集会所など、民泊・旅館業の土地と建物。">
 <link rel="stylesheet" href="css/style.css">
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
 <header class="site">
   <a class="brand" href="#/">土地と建物の確認帖</a>
-  <p class="sub">登記簿から、次に見る資料と聞く先を整理します（宗教施設・集会所などの土地と建物）</p>
+  <p class="sub">登記簿から、次に見る資料と聞く先を整理します（礼拝施設・集会所など／民泊・旅館業の土地と建物）</p>
 </header>
 
 <main id="app" tabindex="-1">
@@ -61,6 +61,33 @@
       <tr><th>①種類</th><th>②構造</th><th>③床面積 ㎡</th><th>原因及びその日付〔登記の日付〕</th></tr>
       <tr><td data-k="b-old"><u>居宅</u></td><td><u>木造かわらぶき平家建</u></td><td><u>1階 120：00</u></td><td data-k="b-genin">平成5年6月1日新築<br>〔平成5年7月1日〕</td></tr>
       <tr><td data-k="b-shurui">集会所</td><td data-k="b-kozo">木造かわらぶき2階建</td><td data-k="b-yuka">1階 120：00<br>2階 80：00</td><td data-k="b-genin">①②③平成25年8月1日種類変更・増築<br>〔平成25年9月2日〕</td></tr>
+    </table>
+    <div class="toki-title">表題部（附属建物の表示）</div>
+    <table>
+      <tr><th>符号</th><th>①種類</th><th>②構造</th><th>③床面積 ㎡</th><th>原因及びその日付</th></tr>
+      <tr><td data-k="b-fuzoku">1</td><td data-k="b-fuzoku">物置</td><td data-k="b-fuzoku">軽量鉄骨造亜鉛メッキ鋼板ぶき平家建</td><td data-k="b-fuzoku">15：00</td><td data-k="b-fuzoku">平成5年6月1日新築</td></tr>
+    </table>
+    <div class="toki-title">権利部（甲区）（所有権に関する事項）</div>
+    <table>
+      <tr><th>順位番号</th><th>登記の目的</th><th>受付年月日・受付番号</th><th>権利者その他の事項</th></tr>
+      <tr><td>1</td><td>所有権保存</td><td>平成5年7月10日<br>第2345号</td><td>所有者 （見本のため省略）</td></tr>
+      <tr><td data-k="b-kouku">2</td><td data-k="b-kouku">所有権移転</td><td data-k="b-kouku">平成24年11月5日<br>第6789号</td><td data-k="b-kouku">原因 平成24年11月1日売買<br>所有者 （見本のため省略）</td></tr>
+    </table>
+    <figcaption>＊下線のあるものは抹消事項（今は使われていない昔の記録）であることを示す。「120：00」は120.00㎡のこと。地名・番号・日付はすべて架空で、数字の書き方は実際の証明書と少し違うことがあります。</figcaption>
+  </figure>
+</template>
+
+<!-- 民泊・旅館業の質問で使う見本（種類だけ「旅館」にしたもの） -->
+<template id="tpl-bldg-m">
+  <figure class="toki" aria-label="建物の登記簿の見本（架空・旅館）">
+    <span class="wm" aria-hidden="true">見本（架空）</span>
+    <div class="toki-title">表題部（主である建物の表示）</div>
+    <table>
+      <tr><th>所在</th><td colspan="3" data-k="b-shozai">みどり市さくら町一丁目 123番地4</td></tr>
+      <tr><th>家屋番号</th><td colspan="3" data-k="b-kaoku">123番4</td></tr>
+      <tr><th>①種類</th><th>②構造</th><th>③床面積 ㎡</th><th>原因及びその日付〔登記の日付〕</th></tr>
+      <tr><td data-k="b-old"><u>居宅</u></td><td><u>木造かわらぶき平家建</u></td><td><u>1階 120：00</u></td><td data-k="b-genin">平成5年6月1日新築<br>〔平成5年7月1日〕</td></tr>
+      <tr><td data-k="b-shurui">旅館</td><td data-k="b-kozo">木造かわらぶき2階建</td><td data-k="b-yuka">1階 120：00<br>2階 80：00</td><td data-k="b-genin">①②③令和元年8月1日種類変更・増築<br>〔令和元年9月2日〕</td></tr>
     </table>
     <div class="toki-title">表題部（附属建物の表示）</div>
     <table>

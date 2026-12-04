@@ -64,6 +64,8 @@ function makeCtx(data, state, kind, n) {
   const addr = ((state.answers || {}).P02?.addr || '').trim();
   // 所在地を書いていないときは、問い合わせ文で自分が言い換える場所を示す
   const ctx = { data, state, kind, n, ent, get, addr: addr || ADDR_SLOT, who: 'この施設' };
+  // 土地・建物のくり返しがない質問の並び（民泊・旅館業）では、床面積の質問は施設全体のもの
+  if (!kind) { const aq = data.questions.questions.find(q => q.type === 'areas' && !q.each); if (aq) ctx.area = floorSum(get(aq.id)); }
   const many = ((kind === 'land' ? state.lands : state.bldgs) || []).length > 1;
   if (kind === 'land') {
     const chiban = String(ent.L00?.chiban || '').trim();
@@ -224,6 +226,21 @@ const LOOK = {
 };
 function lookLines(act, data) {
   const out = [];
+  // 民泊・旅館業：建物1つだけ。data.rules.look に見る欄を書く
+  const R = data.rules.look;
+  if (R) {
+    const ctx = makeCtx(data, act, null);
+    if (!test(R.when, ctx)) return out;
+    const miss = R.items.filter(([id]) => unkAns(ctx.get(id))).map(x => x[1]);
+    if (!miss.length) return out;
+    const list = miss.length === 2 ? miss.join('と') : miss.join('・');
+    const ka = ctx.get(R.known[0].slice(0, 3));
+    const kv = ka?.v === 'other' && !ka.text ? null : valueOf(R.known[0], ctx);
+    out.push(kv && !miss.includes(R.known[1])
+      ? `${R.label}：${R.known[1]}は「${kv}」です。${list}は登記簿の表題部で確認してください。`
+      : `${R.label}：登記簿の表題部で、${R.label}の${list}を確認してください。`);
+    return out;
+  }
   for (const kind of ['land', 'bldg']) {
     const L = LOOK[kind];
     (kind === 'land' ? act.lands : act.bldgs).forEach((_, n) => {
@@ -333,10 +350,32 @@ export function evaluate(state, data) {
     counts: { asks: depts.reduce((s, d) => s + d.topics.reduce((a, t) => a + t.points.length, 0), 0), docs: docList.length, depts: depts.length, done: done.length },
     depts, docs: docList, done, memo,
     timeline: timeline(act, data),
-    sheets: sheets(act, data, site)
+    // 施設カルテの表（礼拝施設など）か、6つの確かめ状況（民泊・旅館業）のどちらか
+    sheets: R.status ? null : sheets(act, data, site),
+    status: R.status ? statusRows(R, site) : null
   };
-  r.first = firstStep(act, data, r, addrKnown);
+  r.first = R.first ? firstFromData(R, site, r) : firstStep(act, data, r, addrKnown);
   return r;
+}
+
+// 6つの確かめ状況：行ごとに、when に合う最初の1つ（s は ok・chk・unk・na。表示の言葉は data の statusLegend）
+function statusRows(R, site) {
+  return R.status.map(row => {
+    const c = row.cases.find(x => test(x.when, site));
+    return { id: row.id, title: row.title, law: row.law, s: c ? c.s : 'unk', text: c ? fill(c.text, site) : '' };
+  });
+}
+
+// data の first に書いた順で、結果に出している資料・窓口のあるものを1つ選ぶ（なければ最初の窓口に電話）
+function firstFromData(R, site, r) {
+  for (const f of R.first) {
+    if (!test(f.when, site)) continue;
+    if (f.doc && !r.docs.some(d => d.id === f.doc)) continue;
+    if (f.dept && !r.depts.some(d => d.id === f.dept)) continue;
+    return { text: fill(f.text, site), to: f.doc ? 'doc-' + f.doc : 'dept-' + f.dept };
+  }
+  const d = r.depts[0];
+  return d ? { text: `まず、${d.short}に電話して、「電話用の短い台本」の${d.topics.reduce((a, t) => a + t.points.length, 0)}点を聞きましょう。`, to: 'scripts' } : null;
 }
 
 // 結果の冒頭に出す「まずすること」。結果に出している項目から、進め方の順（地番→登記簿→区域→役所の記録→聞く）で1つだけ選ぶ。
@@ -468,6 +507,7 @@ export function makeScripts(result) {
 // ---------- CSV ----------
 export function toCSV(result, state, data) {
   const rows = [['区分', '担当・資料', '項目', '内容']];
+  for (const x of result.status || []) rows.push(['確かめ状況', x.title, data.rules.statusLegend?.[x.s]?.label || x.s, x.text]);
   for (const d of result.depts) for (const t of d.topics) {
     for (const p of t.points) rows.push(['聞くこと', d.name, t.title, p]);
     rows.push(['根拠', d.name, t.title, t.laws.map(l => l.label).join('、')]);
