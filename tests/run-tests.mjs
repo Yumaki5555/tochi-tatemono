@@ -366,7 +366,7 @@ checkData(dataM, '民泊：');
 {
   const qs = dataM.questions.questions;
   ok(qs.length >= 8 && qs.length <= 16 && qs.every(q => !q.each), `民泊：質問は施設1つ分（${qs.length}問）`);
-  ok(maxQuestions(dataM) === 12, `民泊：最大の質問数は12問（計算：${maxQuestions(dataM)}）`);
+  ok(maxQuestions(dataM) === 14, `民泊：最大の質問数は14問（計算：${maxQuestions(dataM)}）`);
   ok(Object.keys(dataM.rules.statusLegend).join() === 'ok,chk,unk,na', '民泊：状況の言葉は4つ');
 }
 // 状況の表：6行。要確認なら、その決まりの聞く先が結果に出ている
@@ -380,8 +380,8 @@ const statusCheck = (r, name) => {
 };
 const runM = (name, st, checks) => run(name, st, r => { statusCheck(r, name); checks(r); }, dataM);
 const baseM = () => ({ answers: { P01: { v: 'yes' }, P02: { addr: 'みどり市さくら町一丁目2番3号' }, K01: { v: 'yes', src: '予約サイトの施設のページ', srcDate: '2026年11月1日' },
-  K02: { v: 'minpaku', src: '予約サイトの施設のページ', srcDate: '2026年11月2日', num: 'M123456789' }, K04: { v: 'live' }, B02: { v: 'kyotaku' }, B03: { v: 'none' }, B05: { v: 'val', areas: ['80', '40'] },
-  T01: { v: 'shigaika' }, T03: { v: 'ju1' } }, lands: [], bldgs: [] });
+  K02: { v: 'minpaku', src: '予約サイトの施設のページ', srcDate: '2026年11月2日', num: 'M123456789' }, K04: { v: 'live' }, B21: { v: 'no' }, B02: { v: 'kyotaku' }, B03: { v: 'none' }, B05: { v: 'val', areas: ['80', '40'] },
+  R01: { v: 'no' }, T01: { v: 'shigaika' }, T03: { v: 'ju1' } }, lands: [], bldgs: [] });
 const M = f => merge(baseM(), s => f(s.answers));
 const stOf = r => Object.fromEntries(r.status.map(x => [x.id, x.s]));
 const ids = r => r.depts.map(d => d.id).join();
@@ -554,7 +554,7 @@ runM('直し：前の版で保存した営業のかたち（日付なし）', M(
 });
 {
   const k02 = dataM.questions.questions.find(q => q.id === 'K02');
-  ok(k02.fields.map(f => f.k).join() === 'src,srcDate,num' && k02.fields[1].required && k02.fields[1].type === 'date' && k02.fields[1].label === '資料の日付、または見た日', '直し5：K02に資料の日付の欄（必須）');
+  ok(k02.fields.map(f => f.k).join() === 'src,srcDate,num,date' && k02.fields[1].required && k02.fields[1].type === 'date' && k02.fields[1].label === '資料の日付、または見た日', '直し5：K02に資料の日付の欄（必須）');
   ok(k02.help.endsWith('一覧は更新が遅れることがあります。一覧の更新日も見ておきます。'), '直し6：K02の説明文に一覧の更新日');
 }
 {
@@ -569,6 +569,41 @@ runM('直し：前の版で保存した営業のかたち（日付なし）', M(
   ok(normalizeBook({ items: [{ name: 'a', type: 'minpaku' }, { name: 'b', type: 'xx' }] }).items.map(x => x.type).join() === 'minpaku,reihai', '知らない種類は礼拝施設などとして読む');
 }
 {
+  // 2026-12-04 マンション・又貸し・住宅ローン（フラット35）・何として届け出たか
+  const hasJhf = r => ids(r).split(",").includes("jhf");
+  runM("区分建物：規約はわからない", M(a => { a.B21 = { v: "yes" }; a.M01 = { v: "unk" }; }), r => {
+    ok(/管理規約に民泊を禁止する定めがないこと/.test(pts(r, "minpaku")) && lawIds(r, "minpaku").includes("minpakuKi_4") && stOf(r).eigyo === "ok", "区分建物：届出のときの規約の確かめ方を聞く");
+    ok(r.done.includes("建物の登記：区分建物（マンションの一室など）"), "区分建物：確かめ済みに載る");
+  });
+  runM("区分建物：規約で禁止", M(a => { a.B21 = { v: "yes" }; a.M01 = { v: "kinshi", src: "管理規約第12条" }; }), r => {
+    ok(/禁止しているようです（管理規約第12条）/.test(pts(r, "minpaku")) && !/定めがないこと/.test(pts(r, "minpaku")) && lawIds(r, "minpaku").includes("kubun_33"), "規約で禁止：食い違いを聞く");
+    ok(stOf(r).eigyo === "chk" && /管理規約では民泊を禁止/.test(stText(r, "eigyo")), "規約で禁止：営業の届出は要確認");
+    ok(r.done.includes("マンションの管理規約：規約で民泊を禁止している（管理規約第12条）"), "規約で禁止：確かめ済みに載る");
+  });
+  runM("区分建物：旅館業では規約を聞かない", ryo(a => { a.B21 = { v: "yes" }; }), r => {
+    ok(!/管理規約/.test(pts(r, "minpaku") + pts(r, "ryokan")), "旅館業：規約の質問は出さない");
+  });
+  runM("自宅：又貸し・規約・機構は聞かない", baseM(), r => {
+    ok(!/又貸し|管理規約/.test(pts(r, "minpaku")) && !hasJhf(r), "自宅：又貸し・規約・機構は出さない");
+  });
+  runM("別荘：何として届け出たか", M(a => { a.K04 = { v: "zuiji" }; }), r => {
+    ok(/ときどき住んでいることを、届出のときにどの書類で確かめたか/.test(pts(r, "minpaku")) && /又貸しを承諾した書面/.test(pts(r, "minpaku")) && /登記事項証明書/.test(notesOf(r, "minpaku")), "別荘：届出の書類と又貸しの承諾を聞く");
+  });
+  runM("宿泊専用：どの書類で確かめたか", M(a => { a.K04 = { v: "none" }; }), r => {
+    ok(/どれとして届け出ているか/.test(pts(r, "minpaku")) && /どの書類で確かめたか/.test(pts(r, "minpaku")) && /又貸し/.test(pts(r, "minpaku")) && !hasJhf(r), "宿泊専用：届出の中身を聞く（機構の抵当権がなければ機構は出さない）");
+  });
+  runM("宿泊専用＋機構の抵当権", M(a => { a.K04 = { v: "none" }; a.R01 = { v: "yes", date: "2024年5月" }; a.K02.date = "2023年4月"; }), r => {
+    ok(hasJhf(r) && /住むという条件に合った使い方/.test(pts(r, "jhf")) && topicOf(r, "jhf").notes.length === 3, "機構：宿泊専用なら伝える");
+    ok(topicOf(r, "jhf").facts.some(x => /乙区）に、住宅金融支援機構の抵当権があります（2024年5月受付）/.test(x)) && topicOf(r, "jhf").facts.some(x => /届出・許可などの日：2023年4月/.test(x)), "機構：わかっていることに乙区と届出の日");
+    ok(r.timeline.some(t => /住宅金融支援機構の名前で抵当権/.test(t.text)) && r.timeline.some(t => /民泊新法の届出（予約サイト/.test(t.text)), "機構：時系列に両方の日付");
+    ok(!/違反|不正/.test(pts(r, "jhf")), "機構：違反・不正とは書かない");
+  });
+  runM("自宅＋機構の抵当権（民泊）", M(a => { a.R01 = { v: "yes" }; }), r => ok(!hasJhf(r), "機構：家主同居の民泊では出さない"));
+  runM("自宅兼旅館＋機構の抵当権", ryo(a => { a.K04 = { v: "live" }; a.R01 = { v: "yes" }; }), r => ok(hasJhf(r) && /旅館業の許可/.test(pts(r, "jhf")), "機構：旅館業として使っていれば伝える"));
+  runM("住み方不明＋機構の抵当権", M(a => { a.K04 = { v: "unk" }; a.R01 = { v: "yes" }; }), r => ok(hasJhf(r) && /外からはわかりません/.test(pts(r, "jhf")), "機構：宿泊の手がかりがあれば伝える"));
+  runM("手がかりなし＋機構の抵当権", M(a => { a.K01 = { v: "unk" }; a.K02 = { v: "unk" }; a.K04 = { v: "unk" }; a.R01 = { v: "yes" }; }), r => ok(!hasJhf(r), "機構：宿泊の手がかりがなければ出さない"));
+  runM("番号がわからない：標識", M(a => { a.K02 = { v: "unk" }; }), r => ok(/標識が、人から見やすい場所に掲げられているか/.test(pts(r, "minpaku")) && lawIds(r, "minpaku").includes("minpaku_13"), "不明：標識も聞く"));
+
   // いろいろな答え（わからない・答えていないを混ぜて）でも、決まりが守られる
   let seed = 777;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;

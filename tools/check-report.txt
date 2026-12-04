@@ -41,6 +41,8 @@ OK 住宅宿泊事業法 第13条
 OK 住宅宿泊事業法 第18条
 OK 住宅宿泊事業法 第21条
 OK 住宅宿泊事業法施行規則 第2条
+OK 住宅宿泊事業法施行規則 第4条
+OK 建物の区分所有等に関する法律（区分所有法） 第33条
 OK 旅館業法 第2条
 OK 旅館業法 第3条
 OK 国家戦略特別区域法 第13条
@@ -56,6 +58,8 @@ OK 旅館業の許可時における建築基準法への適合確認の徹底�
 OK 住宅宿泊事業の用に供する家屋又はその部分の敷地の用に供する土地に対する住宅用地特例の適用について（平成30年2月16日） (200)
 OK 住宅宿泊事業法（関連法令・様式集） (200)
 OK 民泊制度ポータルサイト よくあるご質問 (200)
+OK 会計検査院の検査結果に係る住宅金融支援機構の対応について（2026年10月20日） (200)
+OK 【フラット３５】の不適正利用に巻き込まれないために (200)
 OK 平成30年版 消防白書「民泊に対する防火安全対策の推進」 (200)
 ■ そのほかのリンク
 OK https://kokonotoukibo.jp/out/viewer_chibanzu_all.html (200)
@@ -63,6 +67,8 @@ OK https://geonex-maps.com/map (200)
 OK https://www.houjin-bangou.nta.go.jp/ (200)
 OK https://www1.touki.or.jp/ (200)
 OK https://maps.gsi.go.jp/ (200)
+OK https://www.mlit.go.jp/kankocho/minpaku/municipality.html (200)
+OK https://www.flat35.com/contact/index.html (200)
 OK https://yumaki5555.github.io/mosque-map/ (200)
 OK https://yumaki5555.github.io/todokeru/ (200)
 すべて確かめられました
