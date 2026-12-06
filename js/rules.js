@@ -350,7 +350,7 @@ export function evaluate(state, data) {
     counts: { asks: depts.reduce((s, d) => s + d.topics.reduce((a, t) => a + t.points.length, 0), 0), docs: docList.length, depts: depts.length, done: done.length },
     depts, docs: docList, done, memo,
     timeline: timeline(act, data),
-    // 施設カルテの表（礼拝施設など）か、6つの確かめ状況（民泊・旅館業）のどちらか
+    // 施設カルテの表（礼拝施設など）か、7つの確かめ状況（民泊・旅館業）のどちらか
     sheets: R.status ? null : sheets(act, data, site),
     status: R.status ? statusRows(R, site) : null
   };
@@ -358,7 +358,7 @@ export function evaluate(state, data) {
   return r;
 }
 
-// 6つの確かめ状況：行ごとに、when に合う最初の1つ（s は ok・chk・unk・na。表示の言葉は data の statusLegend）
+// 7つの確かめ状況：行ごとに、when に合う最初の1つ（s は ok・chk・unk・na。表示の言葉は data の statusLegend）
 function statusRows(R, site) {
   return R.status.map(row => {
     const c = row.cases.find(x => test(x.when, site));

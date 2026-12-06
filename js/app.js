@@ -232,7 +232,7 @@ function showHome(type) {
     <p class="back"><a href="#/">← 施設の種類を選びなおす</a></p>
     <p class="kindtag">${esc(KIND[type].label)}</p>
     ${mp ? `<h1>民泊・旅館業の建物について、次に見る資料と聞く先を整理します</h1>
-    <p>予約サイトなどの公開されている案内と、建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>6つの決まり（登記・営業の届出や許可・建築・場所・消防・固定資産税）ごとの確かめ状況</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>`
+    <p>予約サイトなどの公開されている案内と、建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>7つの決まり（登記・営業の届出や許可・建築・場所・消防・固定資産税・住宅ローン）ごとの確かめ状況</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>`
     : `<h1>登記簿から、次に見る資料と聞く先を整理します</h1>
     <p>土地や建物の登記簿（登記事項証明書）を見ながら、質問に1つずつ答えます。<strong>登記簿がまだなくても始められます。</strong>最後に、<strong>次に見る資料</strong>と、<strong>どの課に何を聞くか</strong>を1枚にまとめます。電話・メール・窓口で使える問い合わせ文も作ります。</p>`}
     <div class="btns">${items.length ? '<button class="primary" data-act="jump" data-to="start">登録した物件へ ▾</button>' : '<button class="primary" data-act="jump" data-to="start" data-focus="[data-newname]">はじめる ▾</button>'}</div>
@@ -563,7 +563,7 @@ function lawList(laws) {
   return `<ul class="laws">${laws.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>：${esc(l.about)}（${ymd(l.verified) ? '出典との自動照合日 ' + esc(ymd(l.verified)) : '照合日未記録'}）</li>`).join('')}</ul>`;
 }
 
-// 民泊・旅館業：6つの決まりごとの確かめ状況（食い違いなし・要確認・未確認・対象外）
+// 民泊・旅館業：7つの決まりごとの確かめ状況（食い違いなし・要確認・未確認・対象外）
 function statusHTML(rows) {
   const L = D.rules.statusLegend;
   return `

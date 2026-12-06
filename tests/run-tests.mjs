@@ -371,7 +371,7 @@ checkData(dataM, '民泊：');
 }
 // 状況の表：6行。要確認なら、その決まりの聞く先が結果に出ている
 const statusCheck = (r, name) => {
-  ok(Array.isArray(r.status) && r.status.length === 6 && r.sheets === null, `${name}：確かめ状況は6行`);
+  ok(Array.isArray(r.status) && r.status.length === 7 && r.sheets === null, `${name}：確かめ状況は7行`);
   for (const x of r.status || []) {
     ok(['ok', 'chk', 'unk', 'na'].includes(x.s) && !!x.text, `${name}：${x.title} の状況と文がある`);
     const row = dataM.rules.status.find(y => y.id === x.id);
@@ -389,7 +389,7 @@ const lawIds = (r, t) => (topicOf(r, t)?.laws || []).map(l => l.id);
 const notesOf = (r, t) => (topicOf(r, t)?.notes || []).join('\n');
 
 runM('民泊：自宅の一部を貸す', baseM(), r => {
-  ok(JSON.stringify(stOf(r)) === JSON.stringify({ toki: 'ok', eigyo: 'ok', kenchiku: 'na', basho: 'ok', shobo: 'unk', zei: 'unk' }), `民泊：自宅：状況 ${JSON.stringify(stOf(r))}`);
+  ok(JSON.stringify(stOf(r)) === JSON.stringify({ toki: 'ok', eigyo: 'ok', kenchiku: 'na', basho: 'ok', shobo: 'unk', zei: 'unk', loan: 'na' }), `民泊：自宅：状況 ${JSON.stringify(stOf(r))}`);
   ok(/人が住む部分の割合や、1月1日の使い方/.test(r.status.find(x => x.id === 'zei').text) && !topicOf(r, 'zei'), '民泊：自宅：税は「食い違いなし」にせず、問い合わせも出さない');
   ok(r.done.some(x => x.startsWith('人が住む家としての使われ方（公開されている案内や、ふだん見聞きしていることから）')), '民泊：自宅：住み方は、ふだん見聞きしていることも使える');
   ok(ids(r) === 'minpaku,shobo', `民泊：自宅：聞く先は民泊の担当と消防署だけ（${ids(r)}）`);
@@ -593,14 +593,14 @@ runM('直し：前の版で保存した営業のかたち（日付なし）', M(
     ok(/どれとして届け出ているか/.test(pts(r, "minpaku")) && /どの書類で確かめたか/.test(pts(r, "minpaku")) && /又貸し/.test(pts(r, "minpaku")) && !hasJhf(r), "宿泊専用：届出の中身を聞く（機構の抵当権がなければ機構は出さない）");
   });
   runM("宿泊専用＋機構の抵当権", M(a => { a.K04 = { v: "none" }; a.R01 = { v: "yes", date: "2024年5月" }; a.K02.date = "2023年4月"; }), r => {
-    ok(hasJhf(r) && /住むという条件に合った使い方/.test(pts(r, "jhf")) && topicOf(r, "jhf").notes.length === 3, "機構：宿泊専用なら伝える");
+    ok(hasJhf(r) && /住むという条件に合った使い方/.test(pts(r, "jhf")) && topicOf(r, "jhf").notes.length === 3 && stOf(r).loan === "chk" && /法律ではない/.test(r.status.find(x => x.id === "loan").law), "機構：宿泊専用なら伝える（ローンの行は要確認）");
     ok(topicOf(r, "jhf").facts.some(x => /乙区）に、住宅金融支援機構の抵当権があります（2024年5月受付）/.test(x)) && topicOf(r, "jhf").facts.some(x => /届出・許可などの日：2023年4月/.test(x)), "機構：わかっていることに乙区と届出の日");
     ok(r.timeline.some(t => /住宅金融支援機構の名前で抵当権/.test(t.text)) && r.timeline.some(t => /民泊新法の届出（予約サイト/.test(t.text)), "機構：時系列に両方の日付");
     ok(!/違反|不正/.test(pts(r, "jhf")), "機構：違反・不正とは書かない");
   });
-  runM("自宅＋機構の抵当権（民泊）", M(a => { a.R01 = { v: "yes" }; }), r => ok(!hasJhf(r), "機構：家主同居の民泊では出さない"));
-  runM("自宅兼旅館＋機構の抵当権", ryo(a => { a.K04 = { v: "live" }; a.R01 = { v: "yes" }; }), r => ok(hasJhf(r) && /旅館業の許可/.test(pts(r, "jhf")), "機構：旅館業として使っていれば伝える"));
-  runM("住み方不明＋機構の抵当権", M(a => { a.K04 = { v: "unk" }; a.R01 = { v: "yes" }; }), r => ok(hasJhf(r) && /外からはわかりません/.test(pts(r, "jhf")), "機構：宿泊の手がかりがあれば伝える"));
+  runM("自宅＋機構の抵当権（民泊）", M(a => { a.R01 = { v: "yes" }; }), r => ok(!hasJhf(r) && stOf(r).loan === "unk" && /案内に書かれていない/.test(stText(r, "loan")), "機構：家主同居の民泊では出さない（ローンの行は未確認）"));
+  runM("自宅兼旅館＋機構の抵当権", ryo(a => { a.K04 = { v: "live" }; a.R01 = { v: "yes" }; }), r => ok(hasJhf(r) && /旅館業の許可/.test(pts(r, "jhf")) && stOf(r).loan === "chk", "機構：旅館業として使っていれば伝える"));
+  runM("住み方不明＋機構の抵当権", M(a => { a.K04 = { v: "unk" }; a.R01 = { v: "yes" }; }), r => ok(hasJhf(r) && /外からはわかりません/.test(pts(r, "jhf")) && stOf(r).loan === "unk", "機構：宿泊の手がかりがあれば伝える"));
   runM("手がかりなし＋機構の抵当権", M(a => { a.K01 = { v: "unk" }; a.K02 = { v: "unk" }; a.K04 = { v: "unk" }; a.R01 = { v: "yes" }; }), r => ok(!hasJhf(r), "機構：宿泊の手がかりがなければ出さない"));
   runM("番号がわからない：標識", M(a => { a.K02 = { v: "unk" }; }), r => ok(/標識が、人から見やすい場所に掲げられているか/.test(pts(r, "minpaku")) && lawIds(r, "minpaku").includes("minpaku_13"), "不明：標識も聞く"));
 
