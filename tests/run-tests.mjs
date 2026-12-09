@@ -626,6 +626,24 @@ runM('直し：前の版で保存した営業のかたち（日付なし）', M(
   }
 }
 
+// ---- 建築確認の情報をネットで見られる自治体（data/etsuran.json） ----
+{
+  const E = J('data/etsuran.json');
+  const tags = Object.keys(E.tags);
+  ok(E.places.length > 0, 'etsuran：自治体が1つ以上ある');
+  ok(new Set(E.places.map(p => p.code)).size === E.places.length, 'etsuran：コードが重ならない');
+  for (const p of E.places) {
+    const name = `etsuran：${p.pref}${p.name === p.pref ? '' : p.name}`;
+    ok(['A', 'B', 'C'].includes(p.kind) && E.kinds[p.kind], `${name}：分け方が A・B・C`);
+    ok(p.tag === null || tags.includes(p.tag), `${name}：頭の言葉が決まったもの`);
+    ok([p.system_url, p.info_url].some(u => /^https?:\/\//.test(u || '')), `${name}：リンクがある`);
+    ok(/^\d{4}-\d{2}-\d{2}$/.test(p.checked), `${name}：確認日がある`);
+    const isPref = p.name === p.pref;
+    ok(!!p.area === isPref && Array.isArray(p.ken_tanto_cities) === isPref,`${name}：都道府県だけに担当の範囲がある`);
+    ok(!/抜き取り|抜き出し|検索で確認|検索[23]回|自動：|手作業|推定|読めず|開けず|tempSeq|robots|Chrome|Google/.test(p.note + (p.area || '')), `${name}：作業の経過を書いていない`);
+  }
+}
+
 // ---- 本物の登記簿（手元だけ） ----
 const priv = new URL('tests/private/real-cases.json', root);
 if (existsSync(priv)) {

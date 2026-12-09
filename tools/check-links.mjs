@@ -80,18 +80,23 @@ log('■ そのほかのリンク');
 const urls = new Set();
 const collect = v => { if (typeof v === 'string' && /^https?:\/\//.test(v)) urls.add(v); else if (v && typeof v === 'object') Object.values(v).forEach(collect); };
 const tryRead = p => { try { return read(p); } catch { log(`（${p} はまだありません）`); return ''; } };
-for (const p of ['data/documents.json', 'data/departments.json']) { const s = tryRead(p); if (s) collect(JSON.parse(s)); }
+for (const p of ['data/documents.json', 'data/departments.json', 'data/etsuran.json']) { const s = tryRead(p); if (s) collect(JSON.parse(s)); }
 for (const m of tryRead('index.html').matchAll(/href="(https?:[^"]+)"/g)) urls.add(m[1]);
 for (const m of tryRead('js/app.js').matchAll(/['"](https:\/\/[^'"]+)['"]/g)) urls.add(m[1]);
+// プログラムからの読み込みを 403 で断るサイト（ブラウザでは開ける。2026-12-09 に LoGoフォーム11件をブラウザで確かめた）
+const refusesBots = u => /^https:\/\/logoform\.jp\//.test(u);
+let manual = 0;
 for (const u of urls) {
   try {
     const p = await getPage(u);
     const ok = p.status >= 200 && p.status < 400;
+    if (!ok && p.status === 403 && refusesBots(u)) { log(`手で ${u} (403・ブラウザで確かめる)`); manual++; continue; }
     log(`${ok ? 'OK' : 'NG'} ${u} (${p.status})`);
     if (!ok) ng++;
   } catch (e) { log(`NG ${u} ${e.message}`); ng++; }
 }
 
+if (manual) log(`ブラウザで確かめるもの ${manual} 件（プログラムからは断られるサイト）`);
 log(ng ? `確かめられなかったもの ${ng} 件` : 'すべて確かめられました');
 writeFileSync(new URL('tools/check-report.txt', root), lines.join('\n') + '\n');
 if (write) {
