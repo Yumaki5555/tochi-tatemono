@@ -355,7 +355,37 @@ export function evaluate(state, data) {
     status: R.status ? statusRows(R, site) : null
   };
   r.first = R.first ? firstFromData(R, site, r) : firstStep(act, data, r, addrKnown);
+  // 建築計画概要書をネットで見られる地域か（所在地から探す）。地図（A）・登録（B）の地域なら「まずすること」を変える
+  r.etsuran = findEtsuran(addrKnown ? site.addr : '', data.etsuran);
+  const h = r.etsuran[0];
+  if (h && h.via !== 'town' && r.first && r.first.to === 'doc-gaiyosho') {
+    if (h.kind === 'A') r.first.text = `まず、${h.name}の地図（インターネット）で、この建物の建築確認の記録を見てみましょう。地図に出ないことや足りないことは、建築の担当課の窓口で建築計画概要書を見せてもらいます。`;
+    if (h.kind === 'B') r.first.text = `まず、建築計画概要書を見ましょう。${h.name}では、利用の登録をすれば、家からインターネットでも見られます（窓口でも見られます）。`;
+  }
   return r;
+}
+
+// ---------- 建築確認の情報をネットで見られる自治体（data/etsuran.json） ----------
+const PREFS = '北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県'.split(' ');
+// 同じ名前の市がほかの都道府県にもある。所在地に都道府県が書かれていないときは選ばない
+const SAME_NAME = ['府中市', '伊達市'];
+// 所在地から一覧の自治体を探す（見つからなければ空）。via：city＝その市区の仕組み／ken＝都道府県が建築確認を担当する市／
+// town＝町や村（都道府県が担当することが多いが、調べていない）
+export function findEtsuran(addr, E) {
+  if (!E || !Array.isArray(E.places) || !addr) return [];
+  const a = String(addr).normalize('NFKC').replace(/\s/g, '').replace(/^〒?\d{3}-?\d{4}/, '');
+  const pref = PREFS.find(p => a.startsWith(p)) || '';
+  const rest = a.slice(pref.length);
+  const okPref = (p, name) => (pref ? p.pref === pref : !SAME_NAME.includes(name));
+  const hit = (p, via) => [{ code: p.code, name: p.name, pref: p.pref, kind: p.kind, via }];
+  const city = E.places.find(p => p.name !== p.pref && rest.startsWith(p.name) && okPref(p, p.name));
+  if (city) return hit(city, 'city');
+  const ken = E.places.find(p => (p.ken_tanto_cities || []).some(c => rest.startsWith(c) && okPref(p, c)));
+  if (ken) return hit(ken, 'ken');
+  // 都道府県のあとが「○○郡」か「○○町・○○村」で、市・区ではないとき
+  const town = pref && !/^[^市区郡]{1,7}[市区]/.test(rest) && /^[^市区郡]{1,7}?(郡|町|村)/.test(rest);
+  const pp = town && E.places.find(p => p.name === p.pref && p.pref === pref);
+  return pp ? hit(pp, 'town') : [];
 }
 
 // 7つの確かめ状況：行ごとに、when に合う最初の1つ（s は ok・chk・unk・na。表示の言葉は data の statusLegend）

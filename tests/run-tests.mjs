@@ -1,7 +1,7 @@
 // 第1版のテスト（設計メモ第11節）。使い方：node tests/run-tests.mjs
 // tests/private/real-cases.json があれば、本物の登記簿から作った答えでも確かめる（公開しないフォルダ）。
 import { readFileSync, existsSync } from 'node:fs';
-import { evaluate, buildSequence, activeState, parseDate, makeScripts, toCSV, lawRef, maxQuestions, ADDR_SLOT } from '../js/rules.js';
+import { evaluate, buildSequence, activeState, parseDate, makeScripts, toCSV, lawRef, maxQuestions, ADDR_SLOT, findEtsuran } from '../js/rules.js';
 import { serialize, parseImport, normalizeBook, fromOld, uniqueName, cleanName, MAX_ITEMS, MAX_NAME } from '../js/storage.js';
 
 const root = new URL('../', import.meta.url);
@@ -641,7 +641,32 @@ runM('直し：前の版で保存した営業のかたち（日付なし）', M(
     const isPref = p.name === p.pref;
     ok(!!p.area === isPref && Array.isArray(p.ken_tanto_cities) === isPref,`${name}：都道府県だけに担当の範囲がある`);
     ok(!/抜き取り|抜き出し|検索で確認|検索[23]回|自動：|手作業|推定|読めず|開けず|tempSeq|robots|Chrome|Google/.test(p.note + (p.area || '')), `${name}：作業の経過を書いていない`);
+    // 所在地から探せる：市区はその市区、都道府県が担当する市はその都道府県
+    if (!isPref) ok(findEtsuran(`${p.pref}${p.name}1-1`, E)[0]?.code === p.code, `${name}：所在地から見つかる`);
+    for (const c of p.ken_tanto_cities || []) ok(findEtsuran(`${p.pref}${c}1-1`, E)[0]?.code === p.code && findEtsuran(`${p.pref}${c}1-1`, E)[0]?.via === 'ken', `${name}：担当する市（${c}）から見つかる`);
   }
+  ok(!/ken_tanto|_cities/.test(E.area_note + E.about + JSON.stringify(E.kinds) + JSON.stringify(E.cautions)), 'etsuran：画面に出す説明に項目の名前（英字）がない');
+  const f = a => findEtsuran(a, E).map(h => `${h.name}:${h.via}`).join();
+  ok(f('東京都墨田区押上1-1') === '墨田区:city' && f('墨田区押上1-1') === '墨田区:city' && f('〒131-0045 東京都墨田区') === '墨田区:city', 'etsuran：墨田区の住所→墨田区');
+  ok(f('神奈川県横浜市中区1-1') === '横浜市:city', 'etsuran：横浜市→横浜市（県の仕組みは出ない）');
+  ok(f('大阪府東大阪市1-1') === '東大阪市:city' && f('大阪市北区1-1') === '大阪市:city', 'etsuran：東大阪市と大阪市を取りちがえない');
+  ok(f('北海道夕張市本町1') === '北海道:ken' && f('東京都東村山市1-1') === '東京都:ken', 'etsuran：都道府県が担当する市→その都道府県');
+  ok(f('神奈川県足柄下郡箱根町1') === '神奈川県:town' && f('東京都西多摩郡瑞穂町1') === '東京都:town', 'etsuran：町村→都道府県（町村として）');
+  ok(f('神奈川県相模原市1-1') === '' && f('東京都新宿区1-1') === '' && f('さくら町1') === '' && f('') === '' && f('長野県大町市1') !== '長野県:town', 'etsuran：一覧にない市区・都道府県のない町は出さない');
+  ok(findEtsuran('東京都墨田区', null).length === 0, 'etsuran：一覧が読めなくても止まらない');
+  // 結果：まずすること（地図の地域・登録の地域だけ変える。町村・申し込みの地域・住所なしは窓口のまま）
+  const dE = { ...data, etsuran: E }, dME = { ...dataM, etsuran: E };
+  const firstOf = (st, d) => { const r = evaluate(st, d); return r.first?.to === 'doc-gaiyosho' ? r.first.text : `(${r.first?.to})`; };
+  const ryoAt = addr => ryo(a => { if (addr) a.P02 = { addr }; else delete a.P02; });
+  ok(/墨田区の地図（インターネット）/.test(firstOf(ryoAt('東京都墨田区押上1-1'), dME)), '民泊：墨田区：まず墨田区の地図で見る');
+  ok(/横浜市では、利用の登録をすれば/.test(firstOf(ryoAt('横浜市中区1-1'), dME)), '民泊：横浜市：登録すれば家から見られる');
+  ok(/^まず、建築の担当課の窓口で/.test(firstOf(ryoAt('東京都西多摩郡瑞穂町1'), dME)) && /^まず、建築の担当課の窓口で/.test(firstOf(ryoAt('大阪府大阪市北区1-1'), dME)) && /^まず、建築の担当課の窓口で/.test(firstOf(ryoAt(''), dME)), '民泊：町村・申し込みの地域・住所なしは窓口のまま');
+  ok(evaluate(ryoAt('東京都墨田区押上1-1'), dME).etsuran[0]?.name === '墨田区' && evaluate(ryoAt(''), dME).etsuran.length === 0, '民泊：結果に見つかった自治体が入る');
+  const rq = merge(base(), s => { s.answers.P02 = { addr: '東京都墨田区押上1-1' }; s.answers.T01 = { v: 'shigaika' }; });
+  const rr = evaluate(rq, dE);
+  common(rr, 'etsuran：礼拝施設：墨田区', rq);
+  ok(rr.etsuran[0]?.name === '墨田区' && rr.first?.to === 'doc-gaiyosho' && /墨田区の地図/.test(rr.first.text), '礼拝施設：墨田区：見つかり、まず墨田区の地図で見る');
+  ok(/^まず、建築の担当課の窓口で/.test(firstOf(merge(base(), s => { s.answers.P02 = { addr: '群馬県みどり市1-1' }; }), dE)), '礼拝施設：申し込みの地域は窓口のまま');
 }
 
 // ---- 本物の登記簿（手元だけ） ----

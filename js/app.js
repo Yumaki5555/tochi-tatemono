@@ -1,5 +1,5 @@
 // 画面。判定は rules.js、保存は storage.js にまかせる。
-import { buildSequence, evaluate, makeScripts, toCSV, parseDate, floorSum, answerText, maxQuestions } from './rules.js';
+import { buildSequence, evaluate, makeScripts, toCSV, parseDate, floorSum, answerText, maxQuestions, ADDR_SLOT } from './rules.js';
 import * as S from './storage.js';
 
 const TODOKERU = 'https://yumaki5555.github.io/todokeru/';
@@ -32,6 +32,8 @@ async function init() {
   const load = async p => { const r = await fetch(p); if (!r.ok) throw new Error(p); return r.json(); };
   try {
     for (const k of ['laws', 'departments', 'documents']) SH[k] = await load(`data/${k}.json`);
+    // ネットで見られる自治体の一覧は、読めなくてもほかは動くようにする
+    SH.etsuran = await load('data/etsuran.json').catch(() => null);
     for (const [type, dir] of [['reihai', 'data/'], ['minpaku', 'data/minpaku/']]) {
       DATA[type] = { questions: await load(dir + 'questions.json'), rules: await load(dir + 'rules.json'), ...SH };
       QMAP[type] = Object.fromEntries(DATA[type].questions.questions.map(q => [q.id, q]));
@@ -578,6 +580,50 @@ function statusHTML(rows) {
   </section>`;
 }
 
+// 建築計画概要書をネットで見られる・申し込める自治体（data/etsuran.json）。所在地が一覧にあればその自治体を出す。一覧は開くと見える（印刷しない）
+const KB = { A: '地図で見る', B: '登録して見る', C: 'ネットで申し込む' };
+const KLINK = { A: '地図を開く', B: '見るページを開く', C: '申し込みのページを開く' };
+const VIA = {
+  ken: p => `この市の建築確認は、${p.pref}が担当しています。`,
+  town: p => `町や村の建築確認は、多くを${p.pref}が担当しています。この建物が対象になるかは、説明のページで確かめてください。`
+};
+function placeHTML(p, via) {
+  const E = SH.etsuran;
+  const sub = [
+    via && VIA[via] ? VIA[via](p) : '',
+    p.area ? p.area + (p.ken_tanto_cities?.length ? `（担当する市：${p.ken_tanto_cities.join('・')}。町村は調べていません）` : '') : '',
+    p.tag ? `${p.tag}：${E.tags[p.tag] || ''}` : ''
+  ].filter(Boolean);
+  const links = [p.system_url && `<a href="${esc(p.system_url)}" target="_blank" rel="noopener">${KLINK[p.kind]}</a>`, p.info_url && `<a href="${esc(p.info_url)}" target="_blank" rel="noopener">説明のページ</a>`].filter(Boolean);
+  return `<li><b>${esc(via && p.name !== p.pref ? `${p.name}（${p.pref}）` : p.name)}</b> <span class="kb">${esc(KB[p.kind])}</span>
+    ${sub.map(s => `<br><span class="where">${esc(s)}</span>`).join('')}
+    <br><span class="pn">${esc(p.note)}</span>
+    <br>${links.join('　')} <span class="where">（確かめた日 ${esc(ymd(p.checked))}）</span></li>`;
+}
+function etsuranHTML(r) {
+  const E = SH.etsuran;
+  if (!E || !Array.isArray(E.places) || !E.places.length) return '';
+  const byCode = Object.fromEntries(E.places.map(p => [p.code, p]));
+  const hits = (r.etsuran || []).filter(h => byCode[h.code]);
+  const prefs = [...new Set(E.places.map(p => p.pref))];
+  const head = hits.length
+    ? `<p class="lbl">この地域は、インターネットでも見たり申し込んだりできます</p><ul class="docs sites">${hits.map(h => placeHTML(byCode[h.code], h.via)).join('')}</ul>`
+    : `<p class="lbl">インターネットで見られる地域もあります</p>
+       <p class="where">${r.addr !== ADDR_SLOT ? '所在地から、下の一覧の自治体を見つけられませんでした。下の一覧で探してください。' : '所在地を書くと、下の一覧にある地域かどうかをここに出します。'}<b>一覧に載っていない自治体では、窓口で見ます。</b></p>`;
+  return `<div class="etsuran">
+    ${head}
+    <p class="lbl">使うときに気をつけること</p>
+    <ul class="notes">${(E.cautions || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+    <details class="basis noprint"><summary>インターネットで見られる・申し込める自治体の一覧（${E.places.length}）</summary>
+      <p>${esc(E.about)}</p>
+      <ul class="legend">${['A', 'B', 'C'].map(k => `<li><span class="kb">${KB[k]}</span>${esc(E.kinds[k])}</li>`).join('')}</ul>
+      <p class="note">${esc(E.area_note)}</p>
+      ${prefs.map(pf => `<h4>${esc(pf)}</h4><ul class="docs sites">${E.places.filter(p => p.pref === pf).map(p => placeHTML(p)).join('')}</ul>`).join('')}
+      <p class="note">調べた日 ${esc(ymd(E.checked))}。仕組みや見られる期間は変わることがあります。使う前に、それぞれの説明のページを確かめてください。<b>一覧に載っていない自治体では、窓口で見ます。</b></p>
+    </details>
+  </div>`;
+}
+
 function showResult() {
   const r = evaluate(state, D);
   const scripts = makeScripts(r);
@@ -639,7 +685,7 @@ function showResult() {
 
   <section class="card">
     <h2>次に見る資料</h2>
-    ${r.docs.length ? `<ol class="docs">${r.docs.map(x => `<li id="doc-${esc(x.id)}"><b>${esc(x.name)}</b><br><span class="where">どこで：${esc(x.where)}</span><br>${x.lines ? `<ul class="look">${x.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${esc(x.how)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">サイトを開く</a>` : ''}${x.basis.length ? `<details class="basis"><summary>根拠</summary>${lawList(x.basis)}</details>` : ''}</li>`).join('')}</ol>` : '<p>いまの答えでは、新しく見る資料はありません。</p>'}
+    ${r.docs.length ? `<ol class="docs">${r.docs.map(x => `<li id="doc-${esc(x.id)}"><b>${esc(x.name)}</b><br><span class="where">どこで：${esc(x.where)}</span><br>${x.lines ? `<ul class="look">${x.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${esc(x.how)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">サイトを開く</a>` : ''}${x.basis.length ? `<details class="basis"><summary>根拠</summary>${lawList(x.basis)}</details>` : ''}${x.id === 'gaiyosho' ? etsuranHTML(r) : ''}</li>`).join('')}</ol>` : '<p>いまの答えでは、新しく見る資料はありません。</p>'}
   </section>
 
   ${r.timeline.length ? `

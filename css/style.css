@@ -224,3 +224,11 @@ table.status .law { display: block; font-weight: 400; font-size: .8rem; color: v
 .legend { list-style: none; padding: 0; margin: 4px 0 0; font-size: .85rem; color: var(--sub); }
 .legend li { margin: 4px 0; }
 .legend .st { margin-right: 8px; }
+
+/* 建築計画概要書をネットで見られる自治体（結果の「次に見る資料」） */
+.etsuran { margin: 8px 0 4px; padding: 2px 0 2px 12px; border-left: 4px solid var(--soft); }
+.etsuran h4 { margin: 12px 0 4px; font-size: .95rem; }
+.etsuran .docs { padding-left: 1.1em; }
+.kb { display: inline-block; white-space: nowrap; padding: 0 8px; border-radius: 6px; font-size: .8rem; font-weight: 700; border: 1px solid var(--main); color: var(--main); background: var(--soft); }
+.legend .kb { margin-right: 8px; }
+.pn { font-size: .88rem; overflow-wrap: anywhere; }
